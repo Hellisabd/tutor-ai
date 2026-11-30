@@ -5,7 +5,7 @@ Plugin Claude Code qui impose un cadre d'apprentissage pour limiter l'usage de l
 ## Installation
 
 ```
-/plugin marketplace add Hellisabd/tuteur-ia
+/plugin marketplace add Hellisabd/tutor-ai
 /plugin install tuteur@tuteur-ia
 ```
 
