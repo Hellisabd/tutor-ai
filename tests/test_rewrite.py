@@ -1,0 +1,153 @@
+import os
+import random
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from tuteur import rewrite, state
+
+T0 = datetime(2026, 11, 30, 14, 0, 0)
+BODY = ["def f(x):\n"] + [f"    y{i} = x + {i}\n" for i in range(8)] + ["    return x\n"]
+
+
+def git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+class RewriteBase(unittest.TestCase):
+    eol = "\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        os.environ["TUTEUR_HOME"] = str(Path(self.tmp.name) / "home")
+        self.addCleanup(os.environ.pop, "TUTEUR_HOME", None)
+        self.proj = Path(self.tmp.name) / "proj"
+        self.proj.mkdir()
+        git(self.proj, "init", "-q")
+        git(self.proj, "config", "user.email", "me@x.io")
+        git(self.proj, "config", "user.name", "Me")
+        self.file = self.proj / "a.py"
+        text = "".join(l.rstrip("\n") + self.eol for l in
+                       ["import os\n", "\n"] + BODY + ["\n", "print(1)\n"])
+        self.file.write_bytes(text.encode("utf-8"))
+        git(self.proj, "add", "a.py")
+        git(self.proj, "commit", "-qm", "init")
+        self.original = self.file.read_bytes()
+
+    def start(self):
+        msg = rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertIn("a.py", msg)
+        return msg
+
+
+class TestRewrite(RewriteBase):
+    def test_start_removes_block(self):
+        self.start()
+        text = self.file.read_text(encoding="utf-8")
+        self.assertIn(rewrite.MARKER, text)
+        self.assertLess(len(text.splitlines()), len(self.original.splitlines()))
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "running")
+
+    def test_start_twice_refused(self):
+        self.start()
+        before = self.file.read_bytes()
+        rewrite.start_test(self.proj, T0, random.Random(2))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_perfect_rewrite_passes(self):
+        self.start()
+        self.file.write_bytes(self.original)
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=10))
+        t = state.load_day(self.proj, T0.date())["test"]
+        self.assertEqual(t["status"], "passed")
+        self.assertEqual(t["score"], 1.0)
+        self.assertEqual(t["duration_min"], 10.0)
+        self.assertFalse(state.load_day(self.proj, T0.date())["blocked"])
+
+    def test_marker_left_fails(self):
+        self.start()
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "failed")
+        self.assertTrue(day["blocked"])
+
+    def test_late_fails(self):
+        self.start()
+        self.file.write_bytes(self.original)
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "failed")
+        self.assertTrue(day["blocked"])
+
+    def test_finish_without_test(self):
+        msg = rewrite.finish_test(self.proj, T0)
+        self.assertTrue(msg)
+        self.assertIsNone(state.load_day(self.proj, T0.date())["test"])
+
+    def test_absent_restores(self):
+        self.start()
+        rewrite.declare_absent(self.proj, T0 + timedelta(minutes=1))
+        self.assertEqual(self.file.read_bytes(), self.original)
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "cancelled")
+        self.assertTrue(day["bypass"])
+
+    def test_skipped_when_no_block(self):
+        self.file.write_text("x = 1\n")
+        git(self.proj, "commit", "-qam", "tiny")
+        msg = rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertTrue(msg)
+        self.assertEqual(state.load_day(self.proj, T0.date())["test"],
+                         {"status": "skipped"})
+
+    def test_bypass_refuses_start(self):
+        rewrite.declare_absent(self.proj, T0)
+        rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertEqual(self.file.read_bytes(), self.original)
+
+    def test_running_blocks_ai(self):
+        self.start()
+        ok, msg = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=5))
+        self.assertFalse(ok)
+        self.assertIn("en cours", msg)
+
+    def test_timeout_blocks_ai(self):
+        self.start()
+        ok, _ = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=31))
+        self.assertFalse(ok)
+        day = state.load_day(self.proj, T0.date())
+        self.assertTrue(day["blocked"])
+        self.assertEqual(day["test"]["status"], "failed")
+
+    def test_quota(self):
+        day = state.load_day(self.proj, T0.date())
+        day["prompts"] = state.load_config()["quota"]
+        state.save_day(self.proj, T0.date(), day)
+        self.assertFalse(rewrite.ai_allowed(self.proj, T0)[0])
+
+    def test_allowed_default_and_new_day_clean(self):
+        self.assertEqual(rewrite.ai_allowed(self.proj, T0), (True, ""))
+        day = state.load_day(self.proj, T0.date())
+        day["blocked"] = True
+        state.save_day(self.proj, T0.date(), day)
+        self.assertFalse(rewrite.ai_allowed(self.proj, T0)[0])
+        self.assertTrue(rewrite.ai_allowed(self.proj, T0 + timedelta(days=1))[0])
+
+
+class TestRewriteCRLF(RewriteBase):
+    eol = "\r\n"
+
+    def test_crlf_preserved(self):
+        self.assertIn(b"\r\n", self.original)
+        self.start()
+        self.assertIn(rewrite.MARKER.encode() + b"\r\n", self.file.read_bytes())
+        rewrite.declare_absent(self.proj, T0)
+        self.assertEqual(self.file.read_bytes(), self.original)
+
+
+if __name__ == "__main__":
+    unittest.main()
