@@ -75,7 +75,9 @@ Sous-commandes : `on`, `off`, `test`, `done`, `absent`, `status`, `hook NAME`. O
 
 ## Mises à jour
 
-Le champ `version` de `.claude-plugin/plugin.json` doit être incrémenté à chaque modification publiée : sans cela, les utilisateurs ne reçoivent pas les mises à jour (`/plugin update`).
+**Automatiques** : dans Claude Code, `/plugin` → onglet **Marketplaces** → `tuteur-ia` → **Enable auto-update** (désactivé par défaut pour les marketplaces tierces). Claude Code vérifie alors les mises à jour au démarrage de chaque session ; la nouvelle version est chargée à la session suivante (ou tout de suite avec `/reload-plugins`).
+
+**Pour publier** : le champ `version` de `.claude-plugin/plugin.json` doit être incrémenté à chaque modification publiée : sans cela, les utilisateurs ne reçoivent pas les mises à jour (`/plugin update`).
 
 ## Tests
 
