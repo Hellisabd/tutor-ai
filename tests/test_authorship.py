@@ -108,3 +108,36 @@ class AuthorshipTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProseExcluded(unittest.TestCase):
+    def test_readme_never_picked(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = make_repo(tmp)
+            (p / "main.c").write_text(C_CODE)
+            (p / "README.md").write_text("".join(f"ligne {i} de prose\n" for i in range(7)))
+            (p / "LICENSE").write_text("".join(f"licence {i}\n" for i in range(7)))
+            (p / "Makefile").write_text("all:\n" + "".join(f"\techo {i}\n" for i in range(7)))
+            commit(p, "init")
+            seen = set()
+            for seed in range(10):
+                rel, _, _ = authorship.pick_block(p, random.Random(seed), load_config())
+                seen.add(rel)
+            self.assertNotIn("README.md", seen)
+            self.assertNotIn("LICENSE", seen)
+            self.assertFalse(authorship._excluded("Makefile"))
+            self.assertFalse(authorship._excluded("run.sh"))
+            self.assertTrue(authorship._excluded("docs/CHANGELOG.rst"))
+            self.assertTrue(authorship._excluded("COPYING.txt"))
+
+    def test_non_utf8_skipped(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = make_repo(tmp)
+            (p / "main.c").write_text(C_CODE)
+            (p / "old.c").write_bytes(C_CODE.replace("int a", "int \xe9").encode("latin-1"))
+            commit(p, "init")
+            for seed in range(10):
+                rel, _, _ = authorship.pick_block(p, random.Random(seed), load_config())
+                self.assertEqual(rel, "main.c")

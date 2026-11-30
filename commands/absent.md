@@ -1,5 +1,5 @@
 ---
-description: Déclare une absence : test du jour ignoré, IA autorisée
+description: Déclare une absence : test du jour ignoré (un échec déjà enregistré reste valable)
 allowed-tools: Bash(python3:*)
 ---
 

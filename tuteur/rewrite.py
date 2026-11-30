@@ -40,6 +40,13 @@ def _clean(lines: list[str]) -> list[str]:
     return [s for s in (l.strip() for l in lines) if s]
 
 
+def running_info(test: dict, now: datetime) -> str:
+    """Décrit le bloc à réécrire : fichier, ligne (1-based), minutes restantes."""
+    left = max(state.load_config()["time_limit_min"] - _elapsed_min(test, now), 0)
+    return (f"bloc dans {test['file']} à partir de la ligne "
+            f"{test['start'] + 1}, il te reste {left:.0f} min")
+
+
 def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     today = now.date()
     day = state.load_day(project, today)
@@ -123,20 +130,31 @@ def declare_absent(project: Path, now: datetime) -> str:
     day["bypass"] = True
     test = day.get("test")
     restored = False
+    restore_failed = False
     if test and test.get("status") == "running":
         path = Path(project) / test["file"]
-        lines = _read_lines(path)
-        prefix, suffix = test["prefix_len"], test["suffix_len"]
-        if len(lines) < prefix + suffix:
-            tail: list[str] = []
-        else:
-            tail = lines[len(lines) - suffix:] if suffix else []
-        _write_lines(path, lines[:prefix] + test["original"] + tail)
+        try:
+            lines = _read_lines(path)
+            prefix, suffix = test["prefix_len"], test["suffix_len"]
+            if len(lines) < prefix + suffix:
+                tail: list[str] = []
+            else:
+                tail = lines[len(lines) - suffix:] if suffix else []
+            _write_lines(path, lines[:prefix] + test["original"] + tail)
+            restored = True
+        except (OSError, UnicodeDecodeError):
+            restore_failed = True
         test["status"] = "cancelled"
-        restored = True
     day["test"] = test
     state.save_day(project, today, day)
     state.log(project, "bypass", restored=restored)
+    if restore_failed:
+        return ("Absence déclarée, mais la restauration du bloc a échoué "
+                f"({test['file']} illisible) : restaure-le toi-même (git). "
+                "Pas de test aujourd'hui.")
+    if test and test.get("status") == "failed":
+        return ("Absence déclarée, mais le test a échoué : l'échec reste "
+                "enregistré et l'IA reste bloquée jusqu'à minuit.")
     if restored:
         return "Absence déclarée : le bloc original a été restauré, pas de test aujourd'hui."
     return "Absence déclarée : pas de test de réécriture aujourd'hui."
@@ -157,7 +175,9 @@ def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
                       reason="timeout")
             return False, ("Délai dépassé : test échoué, l'IA est bloquée "
                            "jusqu'à minuit.")
-        return False, "Test de réécriture en cours : termine-le avant d'utiliser l'IA."
+        return False, ("Test de réécriture en cours : "
+                       f"{running_info(test, now)}. Termine-le (/tuteur:done) "
+                       "avant d'utiliser l'IA.")
     if day.get("blocked"):
         return False, "L'IA est bloquée jusqu'à minuit (test échoué)."
     if day.get("prompts", 0) >= cfg["quota"]:

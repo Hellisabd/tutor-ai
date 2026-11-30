@@ -19,6 +19,8 @@ _BASH_WRITE = re.compile(
     r"(?:^|[\s;&|(])(?:tee|cp|mv|rm|dd|patch|truncate)(?:\s|$)"
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
+_PLUGIN_CMD = re.compile(r"/tuteur:(on|off|test|done|absent|status)\s*")
+_QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
 
@@ -28,7 +30,7 @@ def project_dir(data: dict) -> Path:
 
 def bash_writes(command: str) -> bool:
     """Vrai si la commande shell semble écrire/modifier des fichiers."""
-    stripped = _SAFE_REDIRECT.sub(" ", command)
+    stripped = _SAFE_REDIRECT.sub(" ", _QUOTED.sub('""', command))
     return ">" in stripped or bool(_BASH_WRITE.search(stripped))
 
 
@@ -44,7 +46,11 @@ def _autostart(project: Path, now: datetime, rng) -> str:
     day = state.load_day(project, now.date())
     if day.get("test") is not None or day.get("bypass"):
         return ""
-    return rewrite.start_test(project, now, rng or random.Random())
+    try:
+        return rewrite.start_test(project, now, rng or random.Random())
+    except Exception:  # un échec du test ne doit pas désactiver le reste
+        sys.stderr.write(traceback.format_exc())
+        return ""
 
 
 def on_session_start(data: dict, now: datetime,
@@ -66,7 +72,7 @@ def on_prompt(data: dict, now: datetime,
     project = project_dir(data)
     if not state.is_active(project):
         return None, 0, ""
-    if str(data.get("prompt", "")).strip().startswith("/tuteur:"):
+    if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
         return None, 0, ""  # les commandes du plugin passent toujours
     message = _autostart(project, now, rng)
     allowed, reason = rewrite.ai_allowed(project, now)

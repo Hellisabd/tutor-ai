@@ -23,7 +23,7 @@ Dans un projet git, lance `/tuteur:on`. Cela crée un fichier `.tuteur` à la ra
 | `/tuteur:off` | Désactive tuteur-ia dans le projet |
 | `/tuteur:test` | Lance le test de réécriture du jour |
 | `/tuteur:done` | Termine le test en cours et l'évalue |
-| `/tuteur:absent` | Déclare une absence : pas de test, IA autorisée |
+| `/tuteur:absent` | Déclare une absence : pas de test aujourd'hui (un échec déjà enregistré reste valable) |
 | `/tuteur:status` | Quota, état du test, blocage et journal du jour |
 
 ## Configuration
@@ -69,6 +69,10 @@ python3 <plugin>/scripts/tuteur.py status
 ```
 
 Sous-commandes : `on`, `off`, `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (par défaut `$CLAUDE_PROJECT_DIR` ou le dossier courant).
+
+## Mises à jour
+
+Le champ `version` de `.claude-plugin/plugin.json` doit être incrémenté à chaque modification publiée : sans cela, les utilisateurs ne reçoivent pas les mises à jour (`/plugin update`).
 
 ## Tests
 

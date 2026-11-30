@@ -11,6 +11,9 @@ from tuteur.blocks import find_blocks
 EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist"}
 EXCLUDED_NAMES = {"package-lock.json", "go.sum", ".gitignore"}
 EXCLUDED_PATTERNS = ["*.lock"]
+EXCLUDED_EXTS = {".md", ".markdown", ".txt", ".rst", ".json", ".csv", ".tsv",
+                 ".xml", ".svg", ".html", ".lock", ".log"}
+EXCLUDED_PREFIXES = ("LICENSE", "COPYING", "CHANGELOG", "AUTHORS")
 
 
 def _git(project: Path, *args: str) -> subprocess.CompletedProcess:
@@ -72,6 +75,10 @@ def _excluded(relpath: str) -> bool:
         return True
     if name in EXCLUDED_NAMES or name == ".tuteur":
         return True
+    if name.upper().startswith(EXCLUDED_PREFIXES):
+        return True
+    if Path(name).suffix.lower() in EXCLUDED_EXTS:
+        return True
     return any(fnmatch.fnmatch(name, pat) for pat in EXCLUDED_PATTERNS)
 
 
@@ -93,7 +100,11 @@ def pick_block(project: Path, rng: random.Random, cfg: dict):
             continue
         if b"\0" in data[:8192]:
             continue
-        lines = data.decode("utf-8", errors="replace").splitlines(keepends=True)
+        try:
+            text = data.decode("utf-8")  # rewrite.py lit en utf-8 strict
+        except UnicodeDecodeError:
+            continue
+        lines = text.splitlines(keepends=True)
         blocks = find_blocks(rel, lines, min_l, max_l)
         if not blocks:
             continue

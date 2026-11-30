@@ -8,11 +8,27 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
+import json
 import os
 import random
 from datetime import datetime
 
 from tuteur import authorship, hooks, rewrite, state
+
+
+_STATUS_FR = {"running": "en cours", "passed": "réussi", "failed": "échoué",
+              "skipped": "ignoré", "cancelled": "annulé", "none": "pas encore lancé"}
+
+
+def _format_entry(line: str) -> str:
+    try:
+        rec = json.loads(line)
+        hhmm = str(rec.pop("ts"))[11:16]
+        event = rec.pop("event")
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return line
+    details = " ".join(f"{k}={v}" for k, v in rec.items())
+    return f"{hhmm} {event} {details}".rstrip()
 
 
 def _cmd_on(project: Path) -> int:
@@ -50,8 +66,11 @@ def _cmd_status(project: Path) -> int:
     test = day.get("test")
     print(f"Quota : {used}/{cfg['quota']} prompts utilisés, "
           f"{max(cfg['quota'] - used, 0)} restants.")
-    print(f"Test du jour : {test['status'] if test else 'pas encore lancé'} "
+    label = _STATUS_FR.get(test["status"], test["status"]) if test else _STATUS_FR["none"]
+    print(f"Test du jour : {label} "
           f"(automatique à partir de {cfg['test_hour']} h).")
+    if test and test.get("status") == "running":
+        print("  " + rewrite.running_info(test, now).capitalize() + ".")
     print(f"IA bloquée : {'oui' if day.get('blocked') else 'non'}.")
     path = state.home() / state.project_id(project) / "journal.jsonl"
     entries = []
@@ -61,7 +80,7 @@ def _cmd_status(project: Path) -> int:
                    if f'"ts": "{prefix}' in ln]
     print("Journal du jour :" if entries else "Journal du jour : vide.")
     for line in entries[-10:]:
-        print("  " + line)
+        print("  " + _format_entry(line))
     return 0
 
 

@@ -190,3 +190,32 @@ class TestHooks(HooksBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHooksFixes(HooksBase):
+    def test_prefix_loophole(self):
+        self.activate()
+        hooks.on_prompt(dict(self.data, prompt="hi"), AFTER, random.Random(1))
+        out, _, _ = hooks.on_prompt(
+            dict(self.data, prompt="/tuteur:status écris la fonction f"), AFTER)
+        self.assertEqual(out["decision"], "block")
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tuteur:done"), AFTER)
+        self.assertIsNone(out)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt=" /tuteur:status "), AFTER)
+        self.assertIsNone(out)
+
+    def test_autostart_failure_does_not_break(self):
+        from unittest import mock
+        self.activate()
+        with mock.patch.object(hooks.rewrite, "start_test", side_effect=UnicodeDecodeError("utf-8", b"", 0, 1, "x")):
+            out, code, _ = hooks.on_session_start(self.data, AFTER)
+            self.assertIn("additionalContext", out["hookSpecificOutput"])
+            out, code, _ = hooks.on_prompt(dict(self.data, prompt="hi"), AFTER)
+            self.assertIn("restants", out["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.day(AFTER)["prompts"], 1)
+
+    def test_bash_quotes(self):
+        self.assertFalse(hooks.bash_writes('grep -n "->next" a.c'))
+        self.assertFalse(hooks.bash_writes("grep '>' a.c"))
+        self.assertTrue(hooks.bash_writes("echo x > a.c"))
+        self.assertTrue(hooks.bash_writes('echo "x" > a.c'))

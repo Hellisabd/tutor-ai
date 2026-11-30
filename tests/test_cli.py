@@ -69,6 +69,18 @@ class TestCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("10", r.stdout)
 
+    def test_status_french_journal(self):
+        self.init_git()
+        self.run_cli("on")
+        from unittest import mock
+        from tuteur import state
+        with mock.patch.dict(os.environ, {"TUTEUR_HOME": self.env["TUTEUR_HOME"]}):
+            state.log(self.proj, "prompt", length=3)
+        r = self.run_cli("status")
+        self.assertNotIn("{", r.stdout)
+        self.assertIn("pas encore lancé", r.stdout)
+        self.assertRegex(r.stdout, r"\d\d:\d\d prompt")
+
     def test_status_inactive(self):
         r = self.run_cli("status")
         self.assertEqual(r.returncode, 0, r.stderr)

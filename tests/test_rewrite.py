@@ -114,6 +114,9 @@ class TestRewrite(RewriteBase):
         ok, msg = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=5))
         self.assertFalse(ok)
         self.assertIn("en cours", msg)
+        self.assertIn("a.py", msg)
+        self.assertIn("ligne", msg)
+        self.assertIn("min", msg)
 
     def test_timeout_blocks_ai(self):
         self.start()
@@ -151,3 +154,36 @@ class TestRewriteCRLF(RewriteBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRewriteFixes(RewriteBase):
+    def test_absent_with_missing_file(self):
+        self.start()
+        self.file.unlink()
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=1))
+        self.assertIn("échou", msg)
+        day = state.load_day(self.proj, T0.date())
+        self.assertTrue(day["bypass"])
+        self.assertEqual(day["test"]["status"], "cancelled")
+
+    def test_absent_after_failed_test_keeps_block(self):
+        self.start()
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=1))
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=2))
+        self.assertIn("échec", msg)
+        self.assertIn("bloquée", msg)
+        self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=3))[0])
+
+    def test_pick_skips_non_utf8(self):
+        (self.proj / "b.c").write_bytes(
+            b"int f(void)\n{\n" + b"    int x = 1; /* \xe9 */\n" * 8 + b"}\n")
+        git(self.proj, "add", "b.c")
+        git(self.proj, "commit", "-qm", "latin")
+        for seed in range(10):
+            msg = rewrite.start_test(self.proj, T0, random.Random(seed))
+            self.assertIn("a.py", msg)
+            rewrite.declare_absent(self.proj, T0)
+            day = state.load_day(self.proj, T0.date())
+            day["test"] = None
+            day["bypass"] = False
+            state.save_day(self.proj, T0.date(), day)
