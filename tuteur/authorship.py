@@ -81,12 +81,12 @@ def pick_block(project: Path, rng: random.Random, cfg: dict):
     email = user_email(project)
     if not email:
         return None
-    r = _git(project, "ls-files")
+    r = _git(project, "ls-files", "-z")
     if r.returncode != 0:
         return None
     min_l, max_l = cfg.get("min_lines", 5), cfg.get("max_lines", 15)
     candidates: list[tuple[str, int, int]] = []
-    for rel in sorted(f for f in r.stdout.splitlines() if f and not _excluded(f)):
+    for rel in sorted(f for f in r.stdout.split("\0") if f and not _excluded(f)):
         try:
             data = (Path(project) / rel).read_bytes()
         except OSError:

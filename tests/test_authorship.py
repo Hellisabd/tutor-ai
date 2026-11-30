@@ -93,6 +93,13 @@ class AuthorshipTest(unittest.TestCase):
         (self.p / "main.c").write_text(C_CODE + "int z;\n")
         self.assertNotIn(10, authorship.owned_lines(self.p, "main.c", "me@example.com"))
 
+    def test_accented_filename(self):
+        (self.p / "café x.c").write_text(C_CODE, encoding="utf-8")
+        commit(self.p, "init")
+        res = authorship.pick_block(self.p, random.Random(1), self.cfg)
+        self.assertIsNotNone(res)
+        self.assertEqual(res[0], "café x.c")
+
     def test_binary_ignored(self):
         (self.p / "b.c").write_bytes(b"\0" + C_CODE.encode())
         commit(self.p, "init")
