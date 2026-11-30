@@ -70,7 +70,8 @@ def _cmd_status(project: Path) -> int:
     print(f"Test du jour : {label} "
           f"(automatique à partir de {cfg['test_hour']} h).")
     if test and test.get("status") == "running":
-        print("  " + rewrite.running_info(test, now).capitalize() + ".")
+        info = rewrite.running_info(test, now)
+        print("  " + info[:1].upper() + info[1:] + ".")
     print(f"IA bloquée : {'oui' if day.get('blocked') else 'non'}.")
     path = state.home() / state.project_id(project) / "journal.jsonl"
     entries = []

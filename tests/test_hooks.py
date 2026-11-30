@@ -188,9 +188,6 @@ class TestHooks(HooksBase):
                          {"SessionStart", "UserPromptSubmit", "PreToolUse"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestHooksFixes(HooksBase):
     def test_prefix_loophole(self):
@@ -219,3 +216,7 @@ class TestHooksFixes(HooksBase):
         self.assertFalse(hooks.bash_writes("grep '>' a.c"))
         self.assertTrue(hooks.bash_writes("echo x > a.c"))
         self.assertTrue(hooks.bash_writes('echo "x" > a.c'))
+
+
+if __name__ == "__main__":
+    unittest.main()

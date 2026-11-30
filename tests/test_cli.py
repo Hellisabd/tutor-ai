@@ -81,6 +81,22 @@ class TestCli(unittest.TestCase):
         self.assertIn("pas encore lancé", r.stdout)
         self.assertRegex(r.stdout, r"\d\d:\d\d prompt")
 
+    def test_status_running_keeps_case(self):
+        from datetime import datetime
+        from unittest import mock
+        self.init_git()
+        self.run_cli("on")
+        from tuteur import state
+        now = datetime.now()
+        with mock.patch.dict(os.environ, {"TUTEUR_HOME": self.env["TUTEUR_HOME"]}):
+            day = state.load_day(self.proj, now.date())
+            day["test"] = {"status": "running", "file": "src/Main.c", "start": 4,
+                           "started_at": now.isoformat()}
+            state.save_day(self.proj, now.date(), day)
+        r = self.run_cli("status")
+        self.assertIn("Bloc dans src/Main.c", r.stdout)
+        self.assertIn("en cours", r.stdout)
+
     def test_status_inactive(self):
         r = self.run_cli("status")
         self.assertEqual(r.returncode, 0, r.stderr)

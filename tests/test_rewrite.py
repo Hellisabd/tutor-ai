@@ -152,9 +152,6 @@ class TestRewriteCRLF(RewriteBase):
         self.assertEqual(self.file.read_bytes(), self.original)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestRewriteFixes(RewriteBase):
     def test_absent_with_missing_file(self):
@@ -187,3 +184,7 @@ class TestRewriteFixes(RewriteBase):
             day["test"] = None
             day["bypass"] = False
             state.save_day(self.proj, T0.date(), day)
+
+
+if __name__ == "__main__":
+    unittest.main()

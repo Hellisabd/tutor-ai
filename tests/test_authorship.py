@@ -106,9 +106,6 @@ class AuthorshipTest(unittest.TestCase):
         self.assertIsNone(authorship.pick_block(self.p, random.Random(1), self.cfg))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestProseExcluded(unittest.TestCase):
     def test_readme_never_picked(self):
@@ -141,3 +138,7 @@ class TestProseExcluded(unittest.TestCase):
             for seed in range(10):
                 rel, _, _ = authorship.pick_block(p, random.Random(seed), load_config())
                 self.assertEqual(rel, "main.c")
+
+
+if __name__ == "__main__":
+    unittest.main()
