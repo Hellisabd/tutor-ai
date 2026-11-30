@@ -86,6 +86,16 @@ class TestHooks(HooksBase):
         self.assertIn("Quota", out["reason"])
         self.assertEqual(self.day(MORNING)["prompts"], 10)
 
+    def test_tuteur_commands_pass_during_test(self):
+        self.activate()
+        hooks.on_prompt(dict(self.data, prompt="hi"), AFTER, rng=random.Random(1))
+        self.assertEqual(self.day(AFTER)["test"]["status"], "running")
+        before = self.day(AFTER)["prompts"]
+        out, code, _ = hooks.on_prompt(dict(self.data, prompt="  /tuteur:done"), AFTER)
+        self.assertIsNone(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.day(AFTER)["prompts"], before)
+
     def test_autostart_after_hour(self):
         self.activate()
         out, _, _ = hooks.on_prompt(dict(self.data, prompt="hi"), AFTER,

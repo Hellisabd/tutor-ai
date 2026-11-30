@@ -1,0 +1,8 @@
+---
+description: Déclare une absence : test du jour ignoré, IA autorisée
+allowed-tools: Bash(python3:*)
+---
+
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" absent`
+
+Affiche ce résultat tel quel, sans rien ajouter.

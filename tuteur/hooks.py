@@ -66,6 +66,8 @@ def on_prompt(data: dict, now: datetime,
     project = project_dir(data)
     if not state.is_active(project):
         return None, 0, ""
+    if str(data.get("prompt", "")).strip().startswith("/tuteur:"):
+        return None, 0, ""  # les commandes du plugin passent toujours
     message = _autostart(project, now, rng)
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:

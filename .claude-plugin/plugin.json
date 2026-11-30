@@ -1,0 +1,6 @@
+{
+  "name": "tuteur",
+  "version": "0.1.0",
+  "description": "Tuteur IA : limite l'usage de l'IA (quota de prompts, pas d'écriture de code) et impose un test quotidien de réécriture d'un bloc de son propre code.",
+  "author": {"name": "Basile Grosjean"}
+}
