@@ -13,13 +13,16 @@ Le dépôt est privé : il faut avoir configuré l'accès git (SSH ou token) sur
 
 ## Activation
 
-Dans un projet git, lance `/tuteur:on`. Cela crée un fichier `.tuteur` à la racine et l'ajoute au `.gitignore`. `/tuteur:off` le supprime (l'entrée `.gitignore` reste).
+Dans un projet git, lance `/tuteur:on`. La première fois, Claude te pose les questions de configuration du projet : **date limite** (obligatoire), nombre maximum de lignes supprimées (5 à 50), prompts par jour, heure du test quotidien et temps pour réécrire. Ces réglages sont propres au projet et stockés dans `~/.tuteur/<id>/project.json`, jamais dans ton dépôt. Après la date limite, plus aucun test de réécriture ne se lance ; le quota et l'interdiction d'écrire du code restent actifs jusqu'à `/tuteur:off`.
+
+L'activation crée un fichier `.tuteur` à la racine et l'ajoute au `.gitignore`. `/tuteur:off` le supprime (l'entrée `.gitignore` reste).
 
 ## Commandes
 
 | Commande | Effet |
 |---|---|
-| `/tuteur:on` | Active tuteur-ia dans le projet (refusé hors dépôt git) |
+| `/tuteur:on` | Configure (au premier lancement) puis active tuteur-ia dans le projet (refusé hors dépôt git) |
+| `/tuteur:config` | Modifie les réglages du projet (date limite, lignes, quota, horaires) |
 | `/tuteur:off` | Désactive tuteur-ia dans le projet |
 | `/tuteur:test` | Lance le test de réécriture du jour |
 | `/tuteur:done` | Termine le test en cours et l'évalue |
@@ -28,7 +31,7 @@ Dans un projet git, lance `/tuteur:on`. Cela crée un fichier `.tuteur` à la ra
 
 ## Configuration
 
-Fichier optionnel `~/.tuteur/config.json` (les clés absentes gardent leur valeur par défaut) :
+Les réglages d'un projet se font avec `/tuteur:on` puis `/tuteur:config`. Ils priment sur le fichier optionnel `~/.tuteur/config.json`, qui fixe les valeurs par défaut de tous tes projets (les clés absentes gardent leur valeur par défaut) :
 
 ```json
 {

@@ -19,7 +19,7 @@ _BASH_WRITE = re.compile(
     r"(?:^|[\s;&|(])(?:tee|cp|mv|rm|dd|patch|truncate)(?:\s|$)"
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
-_PLUGIN_CMD = re.compile(r"/tuteur:(on|off|test|done|absent|status)\s*")
+_PLUGIN_CMD = re.compile(r"/tuteur:(on|off|config|test|done|absent|status)\s*")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
@@ -40,8 +40,11 @@ def _rules() -> str:
 
 def _autostart(project: Path, now: datetime, rng) -> str:
     """Démarre le test du jour si l'heure est passée ; retourne son message."""
-    cfg = state.load_config()
+    cfg = state.load_config(project)
     if now.hour < cfg["test_hour"]:
+        return ""
+    left = state.days_left(project, now.date())
+    if left is not None and left < 0:
         return ""
     day = state.load_day(project, now.date())
     if day.get("test") is not None or day.get("bypass"):
@@ -84,7 +87,7 @@ def on_prompt(data: dict, now: datetime,
     state.save_day(project, now.date(), day)
     prompt = str(data.get("prompt", ""))
     state.log(project, "prompt", length=len(prompt), text=prompt[:80])
-    remaining = max(state.load_config()["quota"] - day["prompts"], 0)
+    remaining = max(state.load_config(project)["quota"] - day["prompts"], 0)
     out = {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
         "additionalContext": f"tuteur-ia : prompts restants : {remaining}"}}

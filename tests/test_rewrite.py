@@ -141,6 +141,32 @@ class TestRewrite(RewriteBase):
         self.assertTrue(rewrite.ai_allowed(self.proj, T0 + timedelta(days=1))[0])
 
 
+class TestDeadlineAndProjectConfig(RewriteBase):
+    def test_no_test_after_deadline(self):
+        state.save_project_config(self.proj, {"deadline": (T0.date() - timedelta(days=1)).isoformat()})
+        msg = rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertIn("Date limite", msg)
+        self.assertEqual(self.file.read_bytes(), self.original)
+        self.assertIsNone(state.load_day(self.proj, T0.date())["test"])
+
+    def test_test_on_deadline_day(self):
+        state.save_project_config(self.proj, {"deadline": T0.date().isoformat()})
+        self.start()
+
+    def test_project_quota_overrides_default(self):
+        state.save_project_config(self.proj, {"deadline": "2099-01-01", "quota": 2})
+        day = state.load_day(self.proj, T0.date())
+        day["prompts"] = 2
+        state.save_day(self.proj, T0.date(), day)
+        allowed, _ = rewrite.ai_allowed(self.proj, T0)
+        self.assertFalse(allowed)
+
+    def test_project_max_lines_used(self):
+        state.save_project_config(self.proj, {"deadline": "2099-01-01", "max_lines": 5, "min_lines": 5})
+        msg = rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertTrue("ignoré" in msg or "5 lignes" in msg, msg)
+
+
 class TestRewriteCRLF(RewriteBase):
     eol = "\r\n"
 

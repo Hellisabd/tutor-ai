@@ -40,9 +40,9 @@ def _clean(lines: list[str]) -> list[str]:
     return [s for s in (l.strip() for l in lines) if s]
 
 
-def running_info(test: dict, now: datetime) -> str:
+def running_info(project: Path, test: dict, now: datetime) -> str:
     """Décrit le bloc à réécrire : fichier, ligne (1-based), minutes restantes."""
-    left = max(state.load_config()["time_limit_min"] - _elapsed_min(test, now), 0)
+    left = max(state.load_config(project)["time_limit_min"] - _elapsed_min(test, now), 0)
     return (f"bloc dans {test['file']} à partir de la ligne "
             f"{test['start'] + 1}, il te reste {left:.0f} min")
 
@@ -54,7 +54,10 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
         return "Absence déclarée aujourd'hui : pas de test de réécriture."
     if day.get("test"):
         return "Un test de réécriture existe déjà aujourd'hui."
-    cfg = state.load_config()
+    left = state.days_left(project, today)
+    if left is not None and left < 0:
+        return "Date limite du projet dépassée : plus de test de réécriture."
+    cfg = state.load_config(project)
     picked = pick_block(project, rng, cfg)
     if picked is None:
         day["test"] = {"status": "skipped"}
@@ -93,7 +96,7 @@ def finish_test(project: Path, now: datetime) -> str:
     test = day.get("test")
     if not test or test.get("status") != "running":
         return "Aucun test de réécriture en cours aujourd'hui."
-    cfg = state.load_config()
+    cfg = state.load_config(project)
     path = Path(project) / test["file"]
     try:
         lines = _read_lines(path)
@@ -163,7 +166,7 @@ def declare_absent(project: Path, now: datetime) -> str:
 def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
     today = now.date()
     day = state.load_day(project, today)
-    cfg = state.load_config()
+    cfg = state.load_config(project)
     test = day.get("test")
     if test and test.get("status") == "running":
         limit = cfg["time_limit_min"]
@@ -176,7 +179,7 @@ def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
             return False, ("Délai dépassé : test échoué, l'IA est bloquée "
                            "jusqu'à minuit.")
         return False, ("Test de réécriture en cours : "
-                       f"{running_info(test, now)}. Termine-le (/tuteur:done) "
+                       f"{running_info(project, test, now)}. Termine-le (/tuteur:done) "
                        "avant d'utiliser l'IA.")
     if day.get("blocked"):
         return False, "L'IA est bloquée jusqu'à minuit (test échoué)."

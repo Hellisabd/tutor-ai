@@ -103,6 +103,21 @@ class TestHooks(HooksBase):
         self.assertEqual(self.day(AFTER)["test"]["status"], "running")
         self.assertEqual(out["decision"], "block")
 
+    def test_no_autostart_after_deadline(self):
+        self.activate()
+        state.save_project_config(self.proj, {"deadline": "2000-01-01"})
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="hi"), AFTER, rng=random.Random(1))
+        self.assertIsNone(self.day(AFTER)["test"])
+        self.assertNotEqual((out or {}).get("decision"), "block")
+
+    def test_config_command_passes(self):
+        self.activate()
+        day = self.day(AFTER)
+        day["blocked"] = True
+        state.save_day(self.proj, AFTER.date(), day)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tuteur:config"), AFTER)
+        self.assertIsNone(out)
+
     def test_session_autostart_message(self):
         self.activate()
         out, _, _ = hooks.on_session_start(self.data, AFTER, rng=random.Random(1))

@@ -23,17 +23,73 @@ def home() -> Path:
     return path
 
 
-def load_config() -> dict:
+LIMITS = {
+    "max_lines": (5, 50),
+    "quota": (1, 100),
+    "test_hour": (0, 23),
+    "time_limit_min": (5, 120),
+}
+
+
+def _read_json(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_config(project: Path | None = None) -> dict:
+    """Défauts, puis ~/.tuteur/config.json, puis les réglages du projet."""
     cfg = dict(DEFAULTS)
-    path = home() / "config.json"
-    if path.exists():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        if isinstance(data, dict):
-            cfg.update(data)
+    cfg.update(_read_json(home() / "config.json"))
+    if project is not None:
+        cfg.update(_read_json(_project_dir(project) / "project.json"))
     return cfg
+
+
+def is_configured(project: Path) -> bool:
+    return "deadline" in _read_json(_project_dir(project) / "project.json")
+
+
+def validate_settings(settings: dict, today: date) -> list[str]:
+    """Retourne la liste des erreurs (en français) ; vide si tout est valide."""
+    errors = []
+    if "deadline" in settings:
+        try:
+            deadline = date.fromisoformat(str(settings["deadline"]))
+        except ValueError:
+            errors.append("date limite invalide (format attendu : AAAA-MM-JJ)")
+        else:
+            if deadline < today:
+                errors.append("la date limite est déjà passée")
+    for key, (low, high) in LIMITS.items():
+        if key in settings:
+            value = settings[key]
+            if not isinstance(value, int) or not low <= value <= high:
+                errors.append(f"{key} doit être un entier entre {low} et {high}")
+    return errors
+
+
+def save_project_config(project: Path, settings: dict) -> None:
+    """Fusionne `settings` dans les réglages du projet (non validés ici)."""
+    path = _project_dir(project) / "project.json"
+    data = _read_json(path)
+    data.update(settings)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def days_left(project: Path, today: date) -> int | None:
+    """Jours restants avant la date limite (0 le jour J, négatif après) ; None sans date."""
+    deadline = load_config(project).get("deadline")
+    if not deadline:
+        return None
+    try:
+        return (date.fromisoformat(str(deadline)) - today).days
+    except ValueError:
+        return None
 
 
 def project_id(project: Path) -> str:
