@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from tuteur import state
+
+
+class StateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.old = os.environ.get("TUTEUR_HOME")
+        os.environ["TUTEUR_HOME"] = str(Path(self.tmp.name) / "home")
+        self.project = Path(self.tmp.name) / "proj"
+        self.project.mkdir()
+
+    def tearDown(self):
+        if self.old is None:
+            os.environ.pop("TUTEUR_HOME", None)
+        else:
+            os.environ["TUTEUR_HOME"] = self.old
+
+    def test_defaults(self):
+        cfg = state.load_config()
+        self.assertEqual(cfg["quota"], 10)
+        self.assertEqual(cfg["test_hour"], 14)
+        self.assertEqual(cfg["min_lines"], 5)
+        self.assertEqual(cfg["max_lines"], 15)
+        self.assertEqual(cfg["pass_ratio"], 0.8)
+        self.assertEqual(cfg["time_limit_min"], 30)
+
+    def test_config_override(self):
+        (state.home() / "config.json").write_text(json.dumps({"quota": 3}))
+        cfg = state.load_config()
+        self.assertEqual(cfg["quota"], 3)
+        self.assertEqual(cfg["test_hour"], 14)
+
+    def test_project_id_and_active(self):
+        pid = state.project_id(self.project)
+        self.assertEqual(len(pid), 12)
+        self.assertFalse(state.is_active(self.project))
+        (self.project / ".tuteur").touch()
+        self.assertTrue(state.is_active(self.project))
+
+    def test_day_roundtrip(self):
+        d = date(2026, 11, 30)
+        self.assertEqual(
+            state.load_day(self.project, d),
+            {"prompts": 0, "test": None, "blocked": False, "bypass": False},
+        )
+        data = {"prompts": 4, "test": None, "blocked": True, "bypass": False}
+        state.save_day(self.project, d, data)
+        self.assertEqual(state.load_day(self.project, d), data)
+
+    def test_new_day_resets(self):
+        state.save_day(self.project, date(2026, 11, 30),
+                       {"prompts": 9, "test": None, "blocked": True, "bypass": True})
+        self.assertEqual(state.load_day(self.project, date(2026, 12, 1))["prompts"], 0)
+
+    def test_log_appends(self):
+        state.log(self.project, "a", x=1)
+        state.log(self.project, "b")
+        path = state.home() / state.project_id(self.project) / "journal.jsonl"
+        lines = path.read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        recs = [json.loads(l) for l in lines]
+        self.assertEqual(recs[0]["event"], "a")
+        self.assertEqual(recs[0]["x"], 1)
+        self.assertIn("ts", recs[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
