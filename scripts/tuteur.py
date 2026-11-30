@@ -33,7 +33,7 @@ def _format_entry(line: str) -> str:
 
 def _cmd_on(project: Path) -> int:
     if not authorship.is_git_repo(project):
-        print("tuteur-ia : ce dossier n'est pas un dépôt git ; activation impossible.")
+        print(f"tuteur-ia : {project} n'est pas un dépôt git ; activation impossible.")
         return 1
     (project / ".tuteur").touch()
     gitignore = project / ".gitignore"
