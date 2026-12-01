@@ -52,7 +52,22 @@ Claude never reads the assignment or a PDF and asks you to rephrase if you paste
 | `/tutor:test` | Starts today's rewrite test |
 | `/tutor:done` | Finishes the running test and scores it |
 | `/tutor:absent` | Declares an absence: no test today (a failure already recorded still counts) |
-| `/tutor:status` | Quota, test status, block, project context and today's journal |
+| `/tutor:status` | Quota, test status and time before it, block, project context and today's journal |
+| `/tutor:statusline` | Shows a live counter in the Claude Code status line (`--remove` to take it away) |
+
+## Live counter (status line)
+
+Run `/tutor:statusline` once: it adds a tutor-ai status line to your Claude Code settings (`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`), refreshed every second (`refreshInterval: 1`). In a project where tutor-ai is enabled, it shows:
+
+```
+tutor 7/10 prompts left · test in 2:15:30
+tutor 6/10 prompts left · test running: 11:42 left
+tutor 0/10 prompts left · test failed: AI blocked until midnight
+```
+
+It stays empty in other projects. If you already have a status line, Claude asks before replacing it; the old one is saved and comes back with `/tutor:statusline --remove`. The status line goes through a small launcher in `~/.tutor`, which follows plugin updates.
+
+Without the status line, the counter stays available in `/tutor:status`, and a message warns you when only one prompt is left. Claude does not announce the counter itself.
 
 ## Configuration
 
@@ -105,7 +120,7 @@ The plugin works on the honor system: a `git checkout` of the deleted block, cha
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config`, `context` (`--guide` prints the guide given to Claude), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

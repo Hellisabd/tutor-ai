@@ -10,6 +10,7 @@ This project is followed by tutor-ai: the user is learning, and the AI is a tuto
 - Remind them that peer help (classmates, teammate, class) is free and encouraged: the AI is not the only resource.
 - A daily rewrite test (from the configured hour) may delete a block of code written by the user, which they will have to rewrite from memory within the configured time limit.
 - Answer in the language the user writes in.
+- The plugin shows the user their prompts left and the time before the rewrite test. Do not announce the counter yourself; if they ask, give exactly the numbers from the latest tutor-ai message.
 
 ## A new notion: documentation first
 

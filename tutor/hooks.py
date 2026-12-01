@@ -10,7 +10,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from tutor import context, rewrite, state
+from tutor import context, indicator, rewrite, state
 
 Result = tuple  # (stdout_json | None, exit_code, stderr)
 
@@ -19,7 +19,7 @@ _BASH_WRITE = re.compile(
     r"(?:^|[\s;&|(])(?:tee|cp|mv|rm|dd|patch|truncate)(?:\s|$)"
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
-_PLUGIN_CMD = re.compile(r"/tutor:(on|off|config|context|test|done|absent|status)\s*")
+_PLUGIN_CMD = re.compile(r"/tutor:(on|off|config|context|statusline|test|done|absent|status)\s*")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
@@ -61,6 +61,7 @@ def on_session_start(data: dict, now: datetime,
     project = project_dir(data)
     if not state.is_active(project):
         return None, 0, ""
+    indicator.remember_plugin_root()
     text = _rules() + "\n\n" + context.for_session(project)
     message = _autostart(project, now, rng)
     if message:
@@ -87,10 +88,19 @@ def on_prompt(data: dict, now: datetime,
     state.save_day(project, now.date(), day)
     prompt = str(data.get("prompt", ""))
     state.log(project, "prompt", length=len(prompt), text=prompt[:80])
-    remaining = max(state.load_config(project)["quota"] - day["prompts"], 0)
+    quota = state.load_config(project)["quota"]
+    remaining = max(quota - day["prompts"], 0)
     out = {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
-        "additionalContext": f"tutor-ai: prompts left today: {remaining}"}}
+        "additionalContext": (
+            f"tutor-ai: this prompt is number {day['prompts']} of {quota} today; "
+            f"{remaining} left after it. The plugin shows this counter to the "
+            "user: do not announce it yourself; if they ask, give exactly "
+            "these numbers.")}}
+    if remaining == 1:
+        out["systemMessage"] = "tutor-ai: only 1 prompt left today."
+    elif remaining == 0:
+        out["systemMessage"] = "tutor-ai: this was your last prompt today."
     return out, 0, ""
 
 
