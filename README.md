@@ -1,37 +1,62 @@
-# tuteur-ia
+# tutor-ai
 
-Plugin Claude Code qui impose un cadre d'apprentissage pour limiter l'usage de l'IA : un quota de prompts par jour, une IA qui explique mais n'écrit pas le code, et un test quotidien où l'on doit réécrire un bloc de son propre code supprimé. Il s'inspire d'une méthode de tutorat pour rester maître de son code malgré l'IA. Tout est inactif tant que le projet n'a pas été activé.
+A Claude Code plugin that sets a learning framework to limit AI use: a daily prompt quota, an AI that explains but does not write the code, a project context built with the student, and a daily test where you rewrite a deleted block of your own code. It follows a tutoring method to stay in control of your code despite AI. Nothing happens until the project is activated.
 
 ## Installation
 
 ```
 /plugin marketplace add Hellisabd/tutor-ai
-/plugin install tuteur@tuteur-ia
+/plugin install tutor@tutor-ai
 ```
 
-Le dépôt est privé : il faut avoir configuré l'accès git (SSH ou token) sur la machine.
+The repository is private: git access (SSH or token) must be set up on the machine.
+
+### Upgrading from `tuteur` (0.2.0 and earlier)
+
+The plugin was renamed from `tuteur` (marketplace `tuteur-ia`) to `tutor` (marketplace `tutor-ai`). Uninstall the old plugin and marketplace, then install the new ones with the commands above. Your data is kept: `~/.tuteur` is moved to `~/.tutor`, and a project's `.tuteur` marker becomes `.tutor` the first time the plugin sees it.
 
 ## Activation
 
-Dans un projet git, lance `/tuteur:on`. La première fois, Claude te pose les questions de configuration du projet : **date limite** (obligatoire), nombre maximum de lignes supprimées (5 à 50), prompts par jour, heure du test quotidien et temps pour réécrire. Ces réglages sont propres au projet et stockés dans `~/.tuteur/<id>/project.json`, jamais dans ton dépôt. Après la date limite, plus aucun test de réécriture ne se lance ; le quota et l'interdiction d'écrire du code restent actifs jusqu'à `/tuteur:off`.
+In a git project, run `/tutor:on`. The first time, Claude sets up the project in two parts:
 
-L'activation crée un fichier `.tuteur` à la racine et l'ajoute au `.gitignore`. `/tuteur:off` le supprime (l'entrée `.gitignore` reste).
+1. **Tutor settings**: **deadline** (required), maximum number of deleted lines (5 to 50), prompts per day, hour of the daily test and time to rewrite. These settings belong to the project and are stored in `~/.tutor/<id>/project.json`, never in your repository.
+2. **Project context**: a guided exchange (one question at a time, mostly multiple choice) to help you understand what the project asks and what follows from it. See below.
 
-## Commandes
+After the deadline, no rewrite test starts anymore; the quota and the ban on writing code stay active until `/tutor:off`.
 
-| Commande | Effet |
+Activation creates a `.tutor` file at the root and adds `.tutor` and `TUTOR.md` to `.gitignore`. `/tutor:off` removes the marker (the `.gitignore` entries stay).
+
+## Project context (`TUTOR.md`)
+
+Using AI well starts with giving it the context of what you are working on. At the first `/tutor:on`, and whenever you run `/tutor:context`, Claude asks you questions so that **you** explain your project in your own words:
+
+- the subject, rephrased;
+- what is expected (deliverables, what is graded);
+- the learning goals (notions to learn, hard or unclear parts);
+- the stack and constraints (languages, allowed libraries, norm, deadline, team);
+- open questions;
+- the current state (what works, what you are on, what is blocking).
+
+Claude never reads the assignment or a PDF and asks you to rephrase if you paste it. It then shows you a summary, you correct and validate it, and only then does Claude write `TUTOR.md`. **It is the only file the AI may write**: the hooks allow Write/Edit on `TUTOR.md` at the root of the project and nothing else, and each write is logged.
+
+`TUTOR.md` is injected in Claude's context at the start of every session. If it is missing, Claude suggests `/tutor:context` before helping. A section over 1,500 characters is flagged as a probable pasted assignment. Rerun `/tutor:context` to update the current state as the project moves on.
+
+## Commands
+
+| Command | Effect |
 |---|---|
-| `/tuteur:on` | Configure (au premier lancement) puis active tuteur-ia dans le projet (refusé hors dépôt git) |
-| `/tuteur:config` | Modifie les réglages du projet (date limite, lignes, quota, horaires) |
-| `/tuteur:off` | Désactive tuteur-ia dans le projet |
-| `/tuteur:test` | Lance le test de réécriture du jour |
-| `/tuteur:done` | Termine le test en cours et l'évalue |
-| `/tuteur:absent` | Déclare une absence : pas de test aujourd'hui (un échec déjà enregistré reste valable) |
-| `/tuteur:status` | Quota, état du test, blocage et journal du jour |
+| `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
+| `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
+| `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule) |
+| `/tutor:off` | Disables tutor-ai in the project |
+| `/tutor:test` | Starts today's rewrite test |
+| `/tutor:done` | Finishes the running test and scores it |
+| `/tutor:absent` | Declares an absence: no test today (a failure already recorded still counts) |
+| `/tutor:status` | Quota, test status, block, project context and today's journal |
 
 ## Configuration
 
-Les réglages d'un projet se font avec `/tuteur:on` puis `/tuteur:config`. Ils priment sur le fichier optionnel `~/.tuteur/config.json`, qui fixe les valeurs par défaut de tous tes projets (les clés absentes gardent leur valeur par défaut) :
+A project's settings are set with `/tutor:on` then `/tutor:config`. They take precedence over the optional `~/.tutor/config.json` file, which sets the defaults of all your projects (missing keys keep their default value):
 
 ```json
 {
@@ -44,40 +69,42 @@ Les réglages d'un projet se font avec `/tuteur:on` puis `/tuteur:config`. Ils p
 }
 ```
 
-## Le test quotidien
+## The daily test
 
-À partir de `test_hour` (14 h), le premier prompt ou la première session du jour lance le test. Un bloc de 5 à 15 lignes, écrit par toi (d'après `git blame` et ton `git config user.email`), est supprimé d'un fichier et remplacé par un marqueur `TUTEUR`. Tu dois le réécrire sans IA, puis lancer `/tuteur:done`.
+From `test_hour` (14:00), the first prompt or the first session of the day starts the test. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
 
-- Réussite : au moins 80 % de ressemblance avec l'original, en 30 minutes maximum.
-- Échec : l'IA est bloquée jusqu'à minuit.
-- Pendant le test, l'IA est refusée, sauf les commandes `/tuteur:*`.
+- Pass: at least 80% similarity with the original, within 30 minutes.
+- Fail: the AI is blocked until midnight.
+- During the test, the AI is refused, except for the `/tutor:*` commands.
 
-## Restrictions des hooks
+## Hook restrictions
 
-Quand le projet est activé :
+When the project is enabled:
 
-- l'IA ne peut pas modifier de fichiers (Edit, Write, NotebookEdit, commandes Bash qui écrivent) ;
-- la lecture de PDF (énoncés) est refusée ;
-- le quota de prompts quotidien est appliqué ;
-- les règles d'usage sont injectées au début de chaque session.
+- the AI cannot modify files (Edit, Write, NotebookEdit, Bash commands that write), except `TUTOR.md`;
+- reading PDFs (assignments) is refused;
+- the daily prompt quota is enforced (answers to Claude's multiple-choice questions do not count);
+- the usage rules and the project context are injected at the start of each session.
 
-## Limites
+The plugin's messages are in English; Claude answers in the language you write in.
 
-Le plugin fonctionne sur l'honneur : un `git checkout` du bloc supprimé, la modification du code hors de Claude Code, ou simplement ne pas ouvrir Claude, le contournent. Il aide à tenir un cadre, il ne l'impose pas de force.
+## Limits
 
-## Utilisation directe de la CLI
+The plugin works on the honor system: a `git checkout` of the deleted block, changing the code outside Claude Code, or simply not opening Claude, gets around it. It helps keep a framework, it does not force it.
+
+## Using the CLI directly
 
 ```
-python3 <plugin>/scripts/tuteur.py status
+python3 <plugin>/scripts/tutor.py status
 ```
 
-Sous-commandes : `on`, `off`, `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (par défaut `$CLAUDE_PROJECT_DIR` ou le dossier courant).
+Subcommands: `on`, `off`, `config`, `context` (`--guide` prints the guide given to Claude), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
-## Mises à jour
+## Updates
 
-**Automatiques** : dans Claude Code, `/plugin` → onglet **Marketplaces** → `tuteur-ia` → **Enable auto-update** (désactivé par défaut pour les marketplaces tierces). Claude Code vérifie alors les mises à jour au démarrage de chaque session ; la nouvelle version est chargée à la session suivante (ou tout de suite avec `/reload-plugins`).
+**Automatic**: in Claude Code, `/plugin` → **Marketplaces** tab → `tutor-ai` → **Enable auto-update** (off by default for third-party marketplaces). Claude Code then checks for updates at the start of each session; the new version loads at the next session (or right away with `/reload-plugins`).
 
-**Pour publier** : le champ `version` de `.claude-plugin/plugin.json` doit être incrémenté à chaque modification publiée : sans cela, les utilisateurs ne reçoivent pas les mises à jour (`/plugin update`).
+**To publish**: the `version` field of `.claude-plugin/plugin.json` must be bumped for every published change: otherwise users do not receive the update (`/plugin update`).
 
 ## Tests
 

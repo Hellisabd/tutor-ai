@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tuteur import authorship
-from tuteur.state import load_config
+from tutor import authorship
+from tutor.state import load_config
 
 C_CODE = """int main(void)
 {
@@ -113,7 +113,7 @@ class TestProseExcluded(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = make_repo(tmp)
             (p / "main.c").write_text(C_CODE)
-            (p / "README.md").write_text("".join(f"ligne {i} de prose\n" for i in range(7)))
+            (p / "README.md").write_text("".join(f"prose line {i}\n" for i in range(7)))
             (p / "LICENSE").write_text("".join(f"licence {i}\n" for i in range(7)))
             (p / "Makefile").write_text("all:\n" + "".join(f"\techo {i}\n" for i in range(7)))
             commit(p, "init")

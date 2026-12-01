@@ -1,4 +1,4 @@
-"""Gestionnaires des hooks Claude Code de tuteur-ia."""
+"""Claude Code hook handlers of tutor-ai."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from tuteur import rewrite, state
+from tutor import context, rewrite, state
 
 Result = tuple  # (stdout_json | None, exit_code, stderr)
 
@@ -19,7 +19,7 @@ _BASH_WRITE = re.compile(
     r"(?:^|[\s;&|(])(?:tee|cp|mv|rm|dd|patch|truncate)(?:\s|$)"
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
-_PLUGIN_CMD = re.compile(r"/tuteur:(on|off|config|test|done|absent|status)\s*")
+_PLUGIN_CMD = re.compile(r"/tutor:(on|off|config|context|test|done|absent|status)\s*")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
@@ -29,7 +29,7 @@ def project_dir(data: dict) -> Path:
 
 
 def bash_writes(command: str) -> bool:
-    """Vrai si la commande shell semble écrire/modifier des fichiers."""
+    """True when the shell command seems to write or modify files."""
     stripped = _SAFE_REDIRECT.sub(" ", _QUOTED.sub('""', command))
     return ">" in stripped or bool(_BASH_WRITE.search(stripped))
 
@@ -39,7 +39,7 @@ def _rules() -> str:
 
 
 def _autostart(project: Path, now: datetime, rng) -> str:
-    """Démarre le test du jour si l'heure est passée ; retourne son message."""
+    """Start today's test once the hour has come; return its message."""
     cfg = state.load_config(project)
     if now.hour < cfg["test_hour"]:
         return ""
@@ -51,7 +51,7 @@ def _autostart(project: Path, now: datetime, rng) -> str:
         return ""
     try:
         return rewrite.start_test(project, now, rng or random.Random())
-    except Exception:  # un échec du test ne doit pas désactiver le reste
+    except Exception:  # a failing test must not disable the rest
         sys.stderr.write(traceback.format_exc())
         return ""
 
@@ -61,12 +61,12 @@ def on_session_start(data: dict, now: datetime,
     project = project_dir(data)
     if not state.is_active(project):
         return None, 0, ""
-    context = _rules()
+    text = _rules() + "\n\n" + context.for_session(project)
     message = _autostart(project, now, rng)
     if message:
-        context += "\n\n" + message
+        text += "\n\n" + message
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                  "additionalContext": context}}
+                                  "additionalContext": text}}
     return out, 0, ""
 
 
@@ -76,7 +76,7 @@ def on_prompt(data: dict, now: datetime,
     if not state.is_active(project):
         return None, 0, ""
     if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
-        return None, 0, ""  # les commandes du plugin passent toujours
+        return None, 0, ""  # plugin commands always go through
     message = _autostart(project, now, rng)
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:
@@ -90,8 +90,22 @@ def on_prompt(data: dict, now: datetime,
     remaining = max(state.load_config(project)["quota"] - day["prompts"], 0)
     out = {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
-        "additionalContext": f"tuteur-ia : prompts restants : {remaining}"}}
+        "additionalContext": f"tutor-ai: prompts left today: {remaining}"}}
     return out, 0, ""
+
+
+def _is_context_file(project: Path, tool_input: dict) -> bool:
+    """True when the tool targets TUTOR.md at the root of the project."""
+    target = str(tool_input.get("file_path", ""))
+    if not target:
+        return False
+    path = Path(target)
+    if not path.is_absolute():
+        path = project / path
+    try:
+        return path.resolve() == (project / context.FILENAME).resolve()
+    except OSError:
+        return False
 
 
 def _deny(reason: str) -> dict:
@@ -106,15 +120,18 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
         return None, 0, ""
     name = data.get("tool_name", "")
     tool_input = data.get("tool_input") or {}
+    if name in ("Edit", "Write") and _is_context_file(project, tool_input):
+        state.log(project, "context_written", tool=name)
+        return None, 0, ""  # the only file the tutor may write
     if name in _WRITE_TOOLS:
-        return _deny("tuteur-ia : l'IA ne modifie pas ton code. Écris-le "
-                     "toi-même ; je peux t'expliquer les concepts."), 0, ""
+        return _deny("tutor-ai: the AI does not modify your code. Write it "
+                     "yourself; I can explain the concepts."), 0, ""
     if name == "Read" and str(tool_input.get("file_path", "")).lower().endswith(".pdf"):
-        return _deny("tuteur-ia : la lecture de PDF (énoncés) est refusée. "
-                     "Reformule le problème avec tes propres mots."), 0, ""
+        return _deny("tutor-ai: reading PDFs (assignments) is refused. "
+                     "Rephrase the problem in your own words."), 0, ""
     if name == "Bash" and bash_writes(str(tool_input.get("command", ""))):
-        return _deny("tuteur-ia : cette commande modifie des fichiers ; "
-                     "elle est refusée."), 0, ""
+        return _deny("tutor-ai: this command modifies files; "
+                     "it is refused."), 0, ""
     return None, 0, ""
 
 
@@ -131,12 +148,12 @@ def main(argv: list[str], stdin=sys.stdin, stdout=sys.stdout,
         elif name == "pre-tool":
             out, code, err = on_pre_tool(data, now)
         else:
-            raise ValueError(f"hook inconnu : {name}")
+            raise ValueError(f"unknown hook: {name}")
         if err:
             stderr.write(err)
         if out is not None:
             stdout.write(json.dumps(out, ensure_ascii=False))
         return code
-    except Exception:  # un hook ne doit jamais faire échouer Claude Code
+    except Exception:  # a hook must never make Claude Code fail
         stderr.write(traceback.format_exc())
         return 0

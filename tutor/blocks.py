@@ -1,4 +1,4 @@
-"""Découpage du code en blocs (indépendant du langage)."""
+"""Splitting code into blocks (language independent)."""
 from __future__ import annotations
 
 import os
@@ -19,7 +19,7 @@ def _brace_blocks(lines: list[str]) -> list[tuple[int, int]]:
     quote = ""
     for i, line in enumerate(lines):
         j, n = 0, len(line)
-        quote = ""  # les chaînes ne traversent pas les lignes
+        quote = ""  # strings do not span lines
         while j < n:
             c = line[j]
             if in_comment:
@@ -62,7 +62,7 @@ def _indent_blocks(lines: list[str], python: bool) -> list[tuple[int, int]]:
             continue
         base = _indent(line)
         end = i + 1
-        last = i  # dernière ligne non vide du bloc
+        last = i  # last non-empty line of the block
         while end < n:
             cur = lines[end]
             if cur.strip():
@@ -90,7 +90,7 @@ def _paragraph_blocks(lines: list[str]) -> list[tuple[int, int]]:
 
 def find_blocks(filename: str, lines: list[str], min_lines: int,
                 max_lines: int) -> list[tuple[int, int]]:
-    """Intervalles [start, end) de lignes (corps de bloc), taille dans [min, max]."""
+    """Line ranges [start, end) (block bodies) whose size is in [min, max]."""
     clean = _clean(lines)
     ext = os.path.splitext(os.path.basename(filename))[1].lower()
     if ext in BRACE_EXT:

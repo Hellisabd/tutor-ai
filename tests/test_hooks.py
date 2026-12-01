@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from tuteur import hooks, state
+from tutor import hooks, state
 
 ROOT = Path(__file__).resolve().parent.parent
 BODY = ["def f(x):\n"] + [f"    y{i} = x + {i}\n" for i in range(8)] + ["    return x\n"]
@@ -22,8 +22,8 @@ class HooksBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        os.environ["TUTEUR_HOME"] = str(Path(self.tmp.name) / "home")
-        self.addCleanup(os.environ.pop, "TUTEUR_HOME", None)
+        os.environ["TUTOR_HOME"] = str(Path(self.tmp.name) / "home")
+        self.addCleanup(os.environ.pop, "TUTOR_HOME", None)
         os.environ.pop("CLAUDE_PROJECT_DIR", None)
         self.proj = Path(self.tmp.name) / "proj"
         self.proj.mkdir()
@@ -36,7 +36,7 @@ class HooksBase(unittest.TestCase):
         self.data = {"cwd": str(self.proj), "session_id": "s"}
 
     def activate(self):
-        (self.proj / ".tuteur").write_text("", encoding="utf-8")
+        (self.proj / ".tutor").write_text("", encoding="utf-8")
 
     def day(self, now):
         return state.load_day(self.proj, now.date())
@@ -61,7 +61,7 @@ class TestHooks(HooksBase):
         out, code, _ = hooks.on_session_start(self.data, MORNING)
         spec = out["hookSpecificOutput"]
         self.assertEqual(spec["hookEventName"], "SessionStart")
-        rules = (ROOT / "tuteur" / "rules.md").read_text(encoding="utf-8")
+        rules = (ROOT / "tutor" / "rules.md").read_text(encoding="utf-8")
         self.assertIn(rules.strip(), spec["additionalContext"])
 
     def test_prompt_counts(self):
@@ -83,15 +83,15 @@ class TestHooks(HooksBase):
         state.save_day(self.proj, MORNING.date(), day)
         out, code, _ = hooks.on_prompt(dict(self.data, prompt="hi"), MORNING)
         self.assertEqual(out["decision"], "block")
-        self.assertIn("Quota", out["reason"])
+        self.assertIn("quota", out["reason"])
         self.assertEqual(self.day(MORNING)["prompts"], 10)
 
-    def test_tuteur_commands_pass_during_test(self):
+    def test_tutor_commands_pass_during_test(self):
         self.activate()
         hooks.on_prompt(dict(self.data, prompt="hi"), AFTER, rng=random.Random(1))
         self.assertEqual(self.day(AFTER)["test"]["status"], "running")
         before = self.day(AFTER)["prompts"]
-        out, code, _ = hooks.on_prompt(dict(self.data, prompt="  /tuteur:done"), AFTER)
+        out, code, _ = hooks.on_prompt(dict(self.data, prompt="  /tutor:done"), AFTER)
         self.assertIsNone(out)
         self.assertEqual(code, 0)
         self.assertEqual(self.day(AFTER)["prompts"], before)
@@ -115,14 +115,14 @@ class TestHooks(HooksBase):
         day = self.day(AFTER)
         day["blocked"] = True
         state.save_day(self.proj, AFTER.date(), day)
-        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tuteur:config"), AFTER)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tutor:config"), AFTER)
         self.assertIsNone(out)
 
     def test_session_autostart_message(self):
         self.activate()
         out, _, _ = hooks.on_session_start(self.data, AFTER, rng=random.Random(1))
         self.assertEqual(self.day(AFTER)["test"]["status"], "running")
-        self.assertIn("a.py à partir de la ligne", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("a.py starting at line", out["hookSpecificOutput"]["additionalContext"])
 
     def test_no_autostart_before_hour(self):
         self.activate()
@@ -209,11 +209,11 @@ class TestHooksFixes(HooksBase):
         self.activate()
         hooks.on_prompt(dict(self.data, prompt="hi"), AFTER, random.Random(1))
         out, _, _ = hooks.on_prompt(
-            dict(self.data, prompt="/tuteur:status écris la fonction f"), AFTER)
+            dict(self.data, prompt="/tutor:status write the function f"), AFTER)
         self.assertEqual(out["decision"], "block")
-        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tuteur:done"), AFTER)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tutor:done"), AFTER)
         self.assertIsNone(out)
-        out, _, _ = hooks.on_prompt(dict(self.data, prompt=" /tuteur:status "), AFTER)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt=" /tutor:status "), AFTER)
         self.assertIsNone(out)
 
     def test_autostart_failure_does_not_break(self):
@@ -223,7 +223,7 @@ class TestHooksFixes(HooksBase):
             out, code, _ = hooks.on_session_start(self.data, AFTER)
             self.assertIn("additionalContext", out["hookSpecificOutput"])
             out, code, _ = hooks.on_prompt(dict(self.data, prompt="hi"), AFTER)
-            self.assertIn("restants", out["hookSpecificOutput"]["additionalContext"])
+            self.assertIn("left", out["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.day(AFTER)["prompts"], 1)
 
     def test_bash_quotes(self):

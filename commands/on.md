@@ -1,28 +1,39 @@
 ---
-description: Active tuteur-ia dans le projet courant (configuration au premier lancement)
-allowed-tools: Bash(python3:*), AskUserQuestion
+description: Enable tutor-ai in the current project (setup on first run)
+allowed-tools: Bash(python3:*), AskUserQuestion, Read, Write, Edit
 ---
 
-État du projet :
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" config --project "${CLAUDE_PROJECT_DIR}"`
+Project status:
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}"`
 
-Suis exactement ces étapes, sans écrire de fichier toi-même :
+Project context:
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" context --project "${CLAUDE_PROJECT_DIR}"`
 
-1. Si l'état ci-dessus dit « Projet : configuré. », lance avec Bash :
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" on --project "${CLAUDE_PROJECT_DIR}"`
-   puis affiche son résultat tel quel et arrête-toi.
+Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
 
-2. Sinon, pose à l'utilisateur ces questions de configuration avec AskUserQuestion
-   (4 questions maximum par appel : fais un second appel pour la dernière) :
-   - Date limite du projet (obligatoire) : propose « Dans 1 semaine », « Dans 2 semaines »,
-     « Dans 1 mois » ; l'utilisateur peut taper une date. Convertis la réponse en AAAA-MM-JJ
-     à partir de la date du jour indiquée ci-dessus.
-   - Nombre maximum de lignes supprimées par test : 10, 15 (défaut), 25 (entre 5 et 50).
-   - Nombre de prompts par jour : 5, 10 (défaut), 20.
-   - Heure du test quotidien : 10 h, 14 h (défaut), 17 h.
-   - Temps pour réécrire le bloc : 20, 30 (défaut), 45 minutes.
+1. If the status above says "Project: configured.", run with Bash:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" on --project "${CLAUDE_PROJECT_DIR}"`
+   then display its result as is and go to step 5.
 
-3. Lance ensuite avec Bash, avec les valeurs choisies :
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" on --project "${CLAUDE_PROJECT_DIR}" --deadline AAAA-MM-JJ --max-lines N --quota N --test-hour H --time-limit M`
+2. Otherwise, ask the user these setup questions with AskUserQuestion
+   (4 questions max per call: make a second call for the last one):
+   - Project deadline (required): offer "In 1 week", "In 2 weeks",
+     "In 1 month"; the user can type a date. Convert the answer to YYYY-MM-DD
+     from today's date shown above.
+   - Maximum number of lines deleted per test: 10, 15 (default), 25 (between 5 and 50).
+   - Number of prompts per day: 5, 10 (default), 20.
+   - Hour of the daily test: 10:00, 14:00 (default), 17:00.
+   - Time to rewrite the block: 20, 30 (default), 45 minutes.
 
-4. Affiche son résultat tel quel. S'il refuse des réglages, repose seulement les questions concernées et relance.
+3. Then run with Bash, with the chosen values:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M`
+
+4. Display its result as is. If it refuses some settings, ask only the related questions again and rerun.
+
+5. If the project context above is missing or empty, build it now with the student, as part
+   of the setup. Tell them in one sentence why (so the tutor's help fits their project), get
+   the guide below with Bash and follow its "build" part:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" context --guide --project "${CLAUDE_PROJECT_DIR}"`
+   If the context already exists, stop here and mention /tutor:context to update it.
+
+Talk to the user in the language they write in.

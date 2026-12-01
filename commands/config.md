@@ -1,21 +1,23 @@
 ---
-description: Modifie les réglages de tuteur-ia pour ce projet (date limite, lignes, quota, horaires)
+description: Change the tutor-ai settings of this project (deadline, lines, quota, schedule)
 allowed-tools: Bash(python3:*), AskUserQuestion
 ---
 
-Réglages actuels :
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" config --project "${CLAUDE_PROJECT_DIR}"`
+Current settings:
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}"`
 
-Suis exactement ces étapes, sans écrire de fichier toi-même :
+Follow exactly these steps, without writing any file yourself:
 
-1. Demande à l'utilisateur, avec AskUserQuestion (choix multiple), quels réglages il veut modifier :
-   date limite, nombre maximum de lignes supprimées (5 à 50), prompts par jour,
-   heure du test quotidien (0 à 23), temps pour réécrire (5 à 120 minutes).
+1. Ask the user, with AskUserQuestion (multiple choice), which settings they want to change:
+   deadline, maximum number of deleted lines (5 to 50), prompts per day,
+   hour of the daily test (0 to 23), time to rewrite (5 to 120 minutes).
 
-2. Pour chaque réglage choisi, demande la nouvelle valeur avec AskUserQuestion
-   (4 questions maximum par appel). Convertis une date en AAAA-MM-JJ à partir de la date du jour ci-dessus.
+2. For each chosen setting, ask for the new value with AskUserQuestion
+   (4 questions max per call). Convert a date to YYYY-MM-DD from today's date above.
 
-3. Lance avec Bash, en ne passant que les réglages modifiés :
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" config --project "${CLAUDE_PROJECT_DIR}" [--deadline AAAA-MM-JJ] [--max-lines N] [--quota N] [--test-hour H] [--time-limit M]`
+3. Run with Bash, passing only the changed settings:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}" [--deadline YYYY-MM-DD] [--max-lines N] [--quota N] [--test-hour H] [--time-limit M]`
 
-4. Affiche son résultat tel quel. S'il refuse des réglages, repose seulement les questions concernées et relance.
+4. Display its result as is. If it refuses some settings, ask only the related questions again and rerun.
+
+Talk to the user in the language they write in.

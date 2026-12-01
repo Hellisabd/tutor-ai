@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from tuteur.blocks import find_blocks
+from tutor.blocks import find_blocks
 
 
 def c_func(body_len: int, prefix: str = "") -> list[str]:
