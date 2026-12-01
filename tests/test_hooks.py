@@ -64,6 +64,12 @@ class TestHooks(HooksBase):
         rules = (ROOT / "tutor" / "rules.md").read_text(encoding="utf-8")
         self.assertIn(rules.strip(), spec["additionalContext"])
 
+    def test_rules_cover_docs_first_and_mistakes(self):
+        rules = (ROOT / "tutor" / "rules.md").read_text(encoding="utf-8")
+        self.assertIn("documentation first", rules)
+        self.assertIn("Learning by mistakes", rules)
+        self.assertIn("Answer only the question asked", rules)
+
     def test_prompt_counts(self):
         self.activate()
         out, code, _ = hooks.on_prompt(dict(self.data, prompt="x" * 200), MORNING)
