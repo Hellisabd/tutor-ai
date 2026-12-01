@@ -13,7 +13,7 @@ import os
 import random
 from datetime import datetime
 
-from tutor import authorship, context, hooks, rewrite, state
+from tutor import authorship, context, hooks, indicator, rewrite, state
 
 
 _STATUS = {"running": "running", "passed": "passed", "failed": "failed",
@@ -147,6 +147,7 @@ def _cmd_status(project: Path) -> int:
     label = _STATUS.get(test["status"], test["status"]) if test else _STATUS["none"]
     print(f"Today's test: {label} "
           f"(automatic from {cfg['test_hour']}:00).")
+    print(f"Now: {indicator.test_info(project, now)}.")
     if test and test.get("status") == "running":
         info = rewrite.running_info(project, test, now)
         print("  " + info[:1].upper() + info[1:] + ".")
@@ -167,9 +168,27 @@ def _cmd_status(project: Path) -> int:
     return 0
 
 
+def _cmd_statusline(args) -> int:
+    if args.install or args.remove:
+        code, message = indicator.install(args.force) if args.install else indicator.remove()
+        print(message)
+        return code
+    try:  # called by Claude Code every second: never fail, never print errors
+        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+        data = json.loads(raw or "{}")
+        project = Path(args.project) if args.project else indicator.project_from(data)
+        text = indicator.line(project, datetime.now())
+    except Exception:
+        return 0
+    if text:
+        print(text)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
-    parser.add_argument("command", choices=["on", "off", "config", "context", "test", "done", "absent", "status", "hook"])
+    parser.add_argument("command", choices=["on", "off", "config", "context", "statusline", "test", "done",
+                                            "absent", "status", "hook"])
     parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -177,6 +196,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quota", type=int)
     parser.add_argument("--test-hour", dest="test_hour", type=int)
     parser.add_argument("--time-limit", dest="time_limit", type=int, help="minutes")
+    parser.add_argument("--install", action="store_true",
+                        help="statusline: add it to the Claude Code settings")
+    parser.add_argument("--remove", action="store_true",
+                        help="statusline: remove it from the Claude Code settings")
+    parser.add_argument("--force", action="store_true",
+                        help="statusline --install: replace an existing status line")
     parser.add_argument("--guide", action="store_true",
                         help="context: print the guide to build the project context")
     args = parser.parse_args(argv)
@@ -184,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.name:
             parser.error("hook: missing name")
         return hooks.main([args.name])
+    if args.command == "statusline":
+        return _cmd_statusline(args)
     project = Path(args.project or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     if args.command == "config":
         return _cmd_config(project, _settings_from(args))
