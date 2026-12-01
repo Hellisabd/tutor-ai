@@ -1,4 +1,4 @@
-"""État, configuration et journal de tuteur-ia."""
+"""State, configuration and journal of tutor-ai."""
 from __future__ import annotations
 
 import hashlib
@@ -17,8 +17,22 @@ DEFAULTS = {
 }
 
 
+MARKER = ".tutor"
+LEGACY_MARKER = ".tuteur"  # name used before the plugin was renamed (<= 0.2.0)
+
+
 def home() -> Path:
-    path = Path(os.environ.get("TUTEUR_HOME") or Path.home() / ".tuteur")
+    env = os.environ.get("TUTOR_HOME")
+    if env:
+        path = Path(env)
+    else:
+        path = Path.home() / ".tutor"
+        legacy = Path.home() / ".tuteur"
+        if not path.exists() and legacy.is_dir():
+            try:
+                legacy.rename(path)  # keep settings and journal from <= 0.2.0
+            except OSError:
+                pass
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -42,7 +56,7 @@ def _read_json(path: Path) -> dict:
 
 
 def load_config(project: Path | None = None) -> dict:
-    """Défauts, puis ~/.tuteur/config.json, puis les réglages du projet."""
+    """Defaults, then ~/.tutor/config.json, then the project settings."""
     cfg = dict(DEFAULTS)
     cfg.update(_read_json(home() / "config.json"))
     if project is not None:
@@ -55,26 +69,26 @@ def is_configured(project: Path) -> bool:
 
 
 def validate_settings(settings: dict, today: date) -> list[str]:
-    """Retourne la liste des erreurs (en français) ; vide si tout est valide."""
+    """Return the list of errors; empty when everything is valid."""
     errors = []
     if "deadline" in settings:
         try:
             deadline = date.fromisoformat(str(settings["deadline"]))
         except ValueError:
-            errors.append("date limite invalide (format attendu : AAAA-MM-JJ)")
+            errors.append("invalid deadline (expected format: YYYY-MM-DD)")
         else:
             if deadline < today:
-                errors.append("la date limite est déjà passée")
+                errors.append("the deadline is already past")
     for key, (low, high) in LIMITS.items():
         if key in settings:
             value = settings[key]
             if not isinstance(value, int) or not low <= value <= high:
-                errors.append(f"{key} doit être un entier entre {low} et {high}")
+                errors.append(f"{key} must be an integer between {low} and {high}")
     return errors
 
 
 def save_project_config(project: Path, settings: dict) -> None:
-    """Fusionne `settings` dans les réglages du projet (non validés ici)."""
+    """Merge `settings` into the project settings (not validated here)."""
     path = _project_dir(project) / "project.json"
     data = _read_json(path)
     data.update(settings)
@@ -82,7 +96,7 @@ def save_project_config(project: Path, settings: dict) -> None:
 
 
 def days_left(project: Path, today: date) -> int | None:
-    """Jours restants avant la date limite (0 le jour J, négatif après) ; None sans date."""
+    """Days left before the deadline (0 on the day, negative after); None without one."""
     deadline = load_config(project).get("deadline")
     if not deadline:
         return None
@@ -97,8 +111,29 @@ def project_id(project: Path) -> str:
     return hashlib.sha1(absolute.encode("utf-8")).hexdigest()[:12]
 
 
+def ensure_gitignored(project: Path, entry: str) -> None:
+    """Add `entry` to the project's .gitignore if it is not there yet."""
+    gitignore = Path(project) / ".gitignore"
+    lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
+    if entry not in (line.strip() for line in lines):
+        lines.append(entry)
+        gitignore.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def is_active(project: Path) -> bool:
-    return (Path(project) / ".tuteur").exists()
+    """True when the project is activated; migrates the legacy marker."""
+    marker = Path(project) / MARKER
+    if marker.exists():
+        return True
+    legacy = Path(project) / LEGACY_MARKER
+    if legacy.is_file():
+        try:
+            legacy.rename(marker)
+            ensure_gitignored(project, MARKER)
+        except OSError:
+            return True
+        return True
+    return False
 
 
 def _project_dir(project: Path) -> Path:

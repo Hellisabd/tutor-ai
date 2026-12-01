@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""CLI entry point of tutor-ai (plugin commands and hooks)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import argparse
+import json
+import os
+import random
+from datetime import datetime
+
+from tutor import authorship, context, hooks, rewrite, state
+
+
+_STATUS = {"running": "running", "passed": "passed", "failed": "failed",
+           "skipped": "skipped", "cancelled": "cancelled", "none": "not started yet"}
+
+
+def _format_entry(line: str) -> str:
+    try:
+        rec = json.loads(line)
+        hhmm = str(rec.pop("ts"))[11:16]
+        event = rec.pop("event")
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return line
+    details = " ".join(f"{k}={v}" for k, v in rec.items())
+    return f"{hhmm} {event} {details}".rstrip()
+
+
+_FLAGS = {"deadline": "deadline", "max_lines": "max_lines", "quota": "quota",
+          "test_hour": "test_hour", "time_limit": "time_limit_min"}
+
+
+def _settings_from(args) -> dict:
+    return {key: getattr(args, flag) for flag, key in _FLAGS.items()
+            if getattr(args, flag) is not None}
+
+
+def _describe(project: Path, today) -> list[str]:
+    cfg = state.load_config(project)
+    left = state.days_left(project, today)
+    if left is None:
+        deadline = "none"
+    elif left < 0:
+        deadline = f"{cfg['deadline']} (passed: no more tests)"
+    else:
+        deadline = f"{cfg['deadline']} (D-{left})"
+    return [f"Deadline: {deadline}",
+            f"Deleted block: {cfg['min_lines']} to {cfg['max_lines']} lines",
+            f"Prompts per day: {cfg['quota']}",
+            f"Daily test: from {cfg['test_hour']}:00, "
+            f"{cfg['time_limit_min']} min to rewrite"]
+
+
+def _cmd_config(project: Path, settings: dict) -> int:
+    today = datetime.now().date()
+    if not settings:
+        print(f"Today: {today.isoformat()}")
+        if not state.is_configured(project):
+            print("Project: not configured yet.")
+            return 0
+        print("Project: configured.")
+        for line in _describe(project, today):
+            print(line)
+        return 0
+    errors = state.validate_settings(settings, today)
+    if errors:
+        print("tutor-ai: settings refused: " + "; ".join(errors) + ".")
+        return 1
+    if "deadline" not in settings and not state.is_configured(project):
+        print("tutor-ai: the deadline is required (--deadline YYYY-MM-DD).")
+        return 1
+    state.save_project_config(project, settings)
+    state.log(project, "config", **settings)
+    print("Settings saved:")
+    for line in _describe(project, today):
+        print("  " + line)
+    return 0
+
+
+def _cmd_on(project: Path) -> int:
+    if not authorship.is_git_repo(project):
+        print(f"tutor-ai: {project} is not a git repository; cannot activate.")
+        return 1
+    if not state.is_configured(project):
+        print("tutor-ai: project not configured yet; run the setup first "
+              "(the deadline is required).")
+        return 1
+    state.is_active(project)  # migrates a legacy marker if there is one
+    (project / state.MARKER).touch()
+    state.ensure_gitignored(project, state.MARKER)
+    state.ensure_gitignored(project, context.FILENAME)
+    print("tutor-ai enabled for this project. Run /tutor:status to see your quota.")
+    if context.check(project)["status"] in ("missing", "empty"):
+        print(f"No project context yet ({context.FILENAME}): /tutor:context builds it "
+              "with the tutor (a few questions to understand what the project asks).")
+    return 0
+
+
+def _cmd_off(project: Path) -> int:
+    state.is_active(project)  # migrates a legacy marker if there is one
+    marker = project / state.MARKER
+    if marker.exists():
+        marker.unlink()
+        print("tutor-ai disabled for this project.")
+    else:
+        print("tutor-ai was not enabled for this project.")
+    return 0
+
+
+_CONTEXT_STATUS = {"missing": "missing", "empty": "empty",
+                   "partial": "partially filled", "filled": "filled"}
+
+
+def _cmd_context(project: Path) -> int:
+    info = context.check(project)
+    print(f"Project context ({context.FILENAME}): {_CONTEXT_STATUS[info['status']]}.")
+    if info["status"] in ("missing", "empty"):
+        return 0
+    print()
+    print(info["text"])
+    print()
+    if info["empty"]:
+        print("Empty sections: " + ", ".join(info["empty"]) + ".")
+    if info["too_long"]:
+        print("Too long, probably a pasted assignment: " + ", ".join(info["too_long"])
+              + f". To summarize in your own words (max {context.MAX_SECTION_CHARS} "
+              "characters per section).")
+    return 0
+
+
+def _cmd_status(project: Path) -> int:
+    if not state.is_active(project):
+        print("tutor-ai is not enabled in this project (/tutor:on to enable it).")
+        return 0
+    now = datetime.now()
+    cfg = state.load_config(project)
+    day = state.load_day(project, now.date())
+    used = day.get("prompts", 0)
+    test = day.get("test")
+    print(f"Quota: {used}/{cfg['quota']} prompts used, "
+          f"{max(cfg['quota'] - used, 0)} left.")
+    label = _STATUS.get(test["status"], test["status"]) if test else _STATUS["none"]
+    print(f"Today's test: {label} "
+          f"(automatic from {cfg['test_hour']}:00).")
+    if test and test.get("status") == "running":
+        info = rewrite.running_info(project, test, now)
+        print("  " + info[:1].upper() + info[1:] + ".")
+    print(f"AI blocked: {'yes' if day.get('blocked') else 'no'}.")
+    print(f"Project context ({context.FILENAME}): "
+          f"{_CONTEXT_STATUS[context.check(project)['status']]}.")
+    for line in _describe(project, now.date()):
+        print(line + ".")
+    path = state.home() / state.project_id(project) / "journal.jsonl"
+    entries = []
+    if path.exists():
+        prefix = now.date().isoformat()
+        entries = [ln for ln in path.read_text(encoding="utf-8").splitlines()
+                   if f'"ts": "{prefix}' in ln]
+    print("Today's journal:" if entries else "Today's journal: empty.")
+    for line in entries[-10:]:
+        print("  " + _format_entry(line))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
+    parser.add_argument("command", choices=["on", "off", "config", "context", "test", "done", "absent", "status", "hook"])
+    parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
+    parser.add_argument("--project", default=None, help="project directory")
+    parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
+    parser.add_argument("--max-lines", dest="max_lines", type=int)
+    parser.add_argument("--quota", type=int)
+    parser.add_argument("--test-hour", dest="test_hour", type=int)
+    parser.add_argument("--time-limit", dest="time_limit", type=int, help="minutes")
+    parser.add_argument("--guide", action="store_true",
+                        help="context: print the guide to build the project context")
+    args = parser.parse_args(argv)
+    if args.command == "hook":
+        if not args.name:
+            parser.error("hook: missing name")
+        return hooks.main([args.name])
+    project = Path(args.project or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    if args.command == "config":
+        return _cmd_config(project, _settings_from(args))
+    if args.command == "on":
+        settings = _settings_from(args)
+        if settings:
+            code = _cmd_config(project, settings)
+            if code:
+                return code
+        return _cmd_on(project)
+    if args.command == "off":
+        return _cmd_off(project)
+    if args.command == "status":
+        return _cmd_status(project)
+    if args.command == "context":
+        if args.guide:
+            print(context.guide())
+            return 0
+        return _cmd_context(project)
+    if not state.is_active(project):
+        print("tutor-ai is not enabled in this project (/tutor:on to enable it).")
+        return 0
+    now = datetime.now()
+    if args.command == "test":
+        print(rewrite.start_test(project, now, random.Random()))
+    elif args.command == "done":
+        print(rewrite.finish_test(project, now))
+    else:
+        print(rewrite.declare_absent(project, now))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

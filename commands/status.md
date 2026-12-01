@@ -1,8 +1,8 @@
 ---
-description: Affiche le quota, l'état du test et le journal du jour
+description: Show the quota, the test status, the project context and today's journal
 allowed-tools: Bash(python3:*)
 ---
 
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" status --project "${CLAUDE_PROJECT_DIR}"`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" status --project "${CLAUDE_PROJECT_DIR}"`
 
-Affiche ce résultat tel quel, sans rien ajouter.
+Display this result as is, without adding anything.

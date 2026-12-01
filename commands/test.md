@@ -1,8 +1,8 @@
 ---
-description: Lance le test de réécriture du jour
+description: Start today's rewrite test
 allowed-tools: Bash(python3:*)
 ---
 
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" test --project "${CLAUDE_PROJECT_DIR}"`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" test --project "${CLAUDE_PROJECT_DIR}"`
 
-Affiche ce résultat tel quel, sans rien ajouter.
+Display this result as is, without adding anything.

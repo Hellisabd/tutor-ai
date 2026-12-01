@@ -1,5 +1,5 @@
 {
-  "description": "tuteur-ia : règles d'usage de l'IA, quota de prompts et test quotidien de réécriture",
+  "description": "tutor-ai: AI usage rules, project context, prompt quota and daily rewrite test",
   "hooks": {
     "SessionStart": [
       {
@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py", "hook", "session-start"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py", "hook", "session-start"],
             "timeout": 30
           }
         ]
@@ -19,7 +19,7 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py", "hook", "prompt"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py", "hook", "prompt"],
             "timeout": 30
           }
         ]
@@ -32,7 +32,7 @@
           {
             "type": "command",
             "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py", "hook", "pre-tool"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py", "hook", "pre-tool"],
             "timeout": 30
           }
         ]

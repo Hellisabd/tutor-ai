@@ -1,8 +1,8 @@
 ---
-description: Termine le test de réécriture en cours et affiche le résultat
+description: Finish the running rewrite test and show the result
 allowed-tools: Bash(python3:*)
 ---
 
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" done --project "${CLAUDE_PROJECT_DIR}"`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" done --project "${CLAUDE_PROJECT_DIR}"`
 
-Affiche ce résultat tel quel, sans rien ajouter.
+Display this result as is, without adding anything.

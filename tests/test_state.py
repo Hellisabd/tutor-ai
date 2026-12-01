@@ -7,23 +7,23 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from tuteur import state
+from tutor import state
 
 
 class StateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.old = os.environ.get("TUTEUR_HOME")
-        os.environ["TUTEUR_HOME"] = str(Path(self.tmp.name) / "home")
+        self.old = os.environ.get("TUTOR_HOME")
+        os.environ["TUTOR_HOME"] = str(Path(self.tmp.name) / "home")
         self.project = Path(self.tmp.name) / "proj"
         self.project.mkdir()
 
     def tearDown(self):
         if self.old is None:
-            os.environ.pop("TUTEUR_HOME", None)
+            os.environ.pop("TUTOR_HOME", None)
         else:
-            os.environ["TUTEUR_HOME"] = self.old
+            os.environ["TUTOR_HOME"] = self.old
 
     def test_defaults(self):
         cfg = state.load_config()
@@ -44,7 +44,7 @@ class StateTest(unittest.TestCase):
         pid = state.project_id(self.project)
         self.assertEqual(len(pid), 12)
         self.assertFalse(state.is_active(self.project))
-        (self.project / ".tuteur").touch()
+        (self.project / ".tutor").touch()
         self.assertTrue(state.is_active(self.project))
 
     def test_day_roundtrip(self):

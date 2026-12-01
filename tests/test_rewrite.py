@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tuteur import rewrite, state
+from tutor import rewrite, state
 
 T0 = datetime(2026, 11, 30, 14, 0, 0)
 BODY = ["def f(x):\n"] + [f"    y{i} = x + {i}\n" for i in range(8)] + ["    return x\n"]
@@ -22,8 +22,8 @@ class RewriteBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        os.environ["TUTEUR_HOME"] = str(Path(self.tmp.name) / "home")
-        self.addCleanup(os.environ.pop, "TUTEUR_HOME", None)
+        os.environ["TUTOR_HOME"] = str(Path(self.tmp.name) / "home")
+        self.addCleanup(os.environ.pop, "TUTOR_HOME", None)
         self.proj = Path(self.tmp.name) / "proj"
         self.proj.mkdir()
         git(self.proj, "init", "-q")
@@ -113,9 +113,9 @@ class TestRewrite(RewriteBase):
         self.start()
         ok, msg = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=5))
         self.assertFalse(ok)
-        self.assertIn("en cours", msg)
+        self.assertIn("running", msg)
         self.assertIn("a.py", msg)
-        self.assertIn("ligne", msg)
+        self.assertIn("line", msg)
         self.assertIn("min", msg)
 
     def test_timeout_blocks_ai(self):
@@ -145,7 +145,7 @@ class TestDeadlineAndProjectConfig(RewriteBase):
     def test_no_test_after_deadline(self):
         state.save_project_config(self.proj, {"deadline": (T0.date() - timedelta(days=1)).isoformat()})
         msg = rewrite.start_test(self.proj, T0, random.Random(1))
-        self.assertIn("Date limite", msg)
+        self.assertIn("deadline", msg)
         self.assertEqual(self.file.read_bytes(), self.original)
         self.assertIsNone(state.load_day(self.proj, T0.date())["test"])
 
@@ -164,7 +164,7 @@ class TestDeadlineAndProjectConfig(RewriteBase):
     def test_project_max_lines_used(self):
         state.save_project_config(self.proj, {"deadline": "2099-01-01", "max_lines": 5, "min_lines": 5})
         msg = rewrite.start_test(self.proj, T0, random.Random(1))
-        self.assertTrue("ignoré" in msg or "5 lignes" in msg, msg)
+        self.assertTrue("skipped" in msg or "5 lines" in msg, msg)
 
 
 class TestRewriteCRLF(RewriteBase):
@@ -184,7 +184,7 @@ class TestRewriteFixes(RewriteBase):
         self.start()
         self.file.unlink()
         msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=1))
-        self.assertIn("échou", msg)
+        self.assertIn("failed", msg)
         day = state.load_day(self.proj, T0.date())
         self.assertTrue(day["bypass"])
         self.assertEqual(day["test"]["status"], "cancelled")
@@ -193,8 +193,8 @@ class TestRewriteFixes(RewriteBase):
         self.start()
         rewrite.finish_test(self.proj, T0 + timedelta(minutes=1))
         msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=2))
-        self.assertIn("échec", msg)
-        self.assertIn("bloquée", msg)
+        self.assertIn("failure", msg)
+        self.assertIn("blocked", msg)
         self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=3))[0])
 
     def test_pick_skips_non_utf8(self):

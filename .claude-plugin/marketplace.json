@@ -1,12 +1,12 @@
 {
-  "name": "tuteur-ia",
-  "description": "Marketplace du plugin tuteur : cadre d'apprentissage pour limiter l'usage de l'IA",
+  "name": "tutor-ai",
+  "description": "Marketplace of the tutor plugin: a learning framework that limits AI use",
   "owner": {"name": "Basile Grosjean"},
   "plugins": [
     {
-      "name": "tuteur",
+      "name": "tutor",
       "source": "./",
-      "description": "Limite l'usage de l'IA (quota, pas d'écriture de code) et impose un test quotidien de réécriture de son propre code."
+      "description": "Limits AI use (quota, no code written by the AI), builds a project context with the student and runs a daily test where they rewrite a block of their own code."
     }
   ]
 }

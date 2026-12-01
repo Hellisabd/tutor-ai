@@ -1,4 +1,4 @@
-"""Cycle du test quotidien de réécriture."""
+"""Daily rewrite test cycle."""
 from __future__ import annotations
 
 import random
@@ -6,10 +6,10 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from tuteur import state
-from tuteur.authorship import pick_block
+from tutor import state
+from tutor.authorship import pick_block
 
-MARKER = "TUTEUR: réécris ici le bloc supprimé"
+MARKER = "TUTOR: rewrite the deleted block here"
 
 
 def _read_lines(path: Path) -> list[str]:
@@ -41,31 +41,31 @@ def _clean(lines: list[str]) -> list[str]:
 
 
 def running_info(project: Path, test: dict, now: datetime) -> str:
-    """Décrit le bloc à réécrire : fichier, ligne (1-based), minutes restantes."""
+    """Describe the block to rewrite: file, line (1-based), minutes left."""
     left = max(state.load_config(project)["time_limit_min"] - _elapsed_min(test, now), 0)
-    return (f"bloc dans {test['file']} à partir de la ligne "
-            f"{test['start'] + 1}, il te reste {left:.0f} min")
+    return (f"block in {test['file']} starting at line "
+            f"{test['start'] + 1}, {left:.0f} min left")
 
 
 def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     today = now.date()
     day = state.load_day(project, today)
     if day.get("bypass"):
-        return "Absence déclarée aujourd'hui : pas de test de réécriture."
+        return "Absence declared today: no rewrite test."
     if day.get("test"):
-        return "Un test de réécriture existe déjà aujourd'hui."
+        return "A rewrite test already exists today."
     left = state.days_left(project, today)
     if left is not None and left < 0:
-        return "Date limite du projet dépassée : plus de test de réécriture."
+        return "Project deadline passed: no more rewrite tests."
     cfg = state.load_config(project)
     picked = pick_block(project, rng, cfg)
     if picked is None:
         day["test"] = {"status": "skipped"}
         state.save_day(project, today, day)
         state.log(project, "test_skipped")
-        return ("Test ignoré aujourd'hui : aucun bloc de "
-                f"{cfg['min_lines']} à {cfg['max_lines']} lignes écrit par toi "
-                "n'a été trouvé.")
+        return ("Test skipped today: no block of "
+                f"{cfg['min_lines']} to {cfg['max_lines']} lines written by you "
+                "was found.")
     rel, start, end = picked
     path = Path(project) / rel
     lines = _read_lines(path)
@@ -85,9 +85,9 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     state.save_day(project, today, day)
     state.log(project, "test_started", file=rel, line=start + 1,
               lines=len(original))
-    return (f"Test de réécriture : le bloc de {len(original)} lignes de "
-            f"{rel} à partir de la ligne {start + 1} a été supprimé. "
-            f"Réécris-le en {cfg['time_limit_min']} minutes.")
+    return (f"Rewrite test: the {len(original)}-line block of "
+            f"{rel} starting at line {start + 1} has been deleted. "
+            f"Rewrite it within {cfg['time_limit_min']} minutes, then run /tutor:done.")
 
 
 def finish_test(project: Path, now: datetime) -> str:
@@ -95,7 +95,7 @@ def finish_test(project: Path, now: datetime) -> str:
     day = state.load_day(project, today)
     test = day.get("test")
     if not test or test.get("status") != "running":
-        return "Aucun test de réécriture en cours aujourd'hui."
+        return "No rewrite test running today."
     cfg = state.load_config(project)
     path = Path(project) / test["file"]
     try:
@@ -121,10 +121,10 @@ def finish_test(project: Path, now: datetime) -> str:
     state.log(project, "test_finished", status=test["status"], score=score,
               duration_min=duration)
     if passed:
-        return (f"Test réussi : score {score:.2f} en {duration:.1f} min. "
-                "L'IA reste disponible.")
-    return (f"Test échoué : score {score:.2f} en {duration:.1f} min. "
-            "L'IA est bloquée jusqu'à minuit.")
+        return (f"Test passed: score {score:.2f} in {duration:.1f} min. "
+                "The AI stays available.")
+    return (f"Test failed: score {score:.2f} in {duration:.1f} min. "
+            "The AI is blocked until midnight.")
 
 
 def declare_absent(project: Path, now: datetime) -> str:
@@ -152,15 +152,15 @@ def declare_absent(project: Path, now: datetime) -> str:
     state.save_day(project, today, day)
     state.log(project, "bypass", restored=restored)
     if restore_failed:
-        return ("Absence déclarée, mais la restauration du bloc a échoué "
-                f"({test['file']} illisible) : restaure-le toi-même (git). "
-                "Pas de test aujourd'hui.")
+        return ("Absence declared, but restoring the block failed "
+                f"({test['file']} unreadable): restore it yourself (git). "
+                "No test today.")
     if test and test.get("status") == "failed":
-        return ("Absence déclarée, mais le test a échoué : l'échec reste "
-                "enregistré et l'IA reste bloquée jusqu'à minuit.")
+        return ("Absence declared, but the test failed: the failure stays "
+                "recorded and the AI stays blocked until midnight.")
     if restored:
-        return "Absence déclarée : le bloc original a été restauré, pas de test aujourd'hui."
-    return "Absence déclarée : pas de test de réécriture aujourd'hui."
+        return "Absence declared: the original block was restored, no test today."
+    return "Absence declared: no rewrite test today."
 
 
 def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
@@ -176,14 +176,13 @@ def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
             state.save_day(project, today, day)
             state.log(project, "test_finished", status="failed",
                       reason="timeout")
-            return False, ("Délai dépassé : test échoué, l'IA est bloquée "
-                           "jusqu'à minuit.")
-        return False, ("Test de réécriture en cours : "
-                       f"{running_info(project, test, now)}. Termine-le (/tuteur:done) "
-                       "avant d'utiliser l'IA.")
+            return False, ("Time limit exceeded: test failed, the AI is "
+                           "blocked until midnight.")
+        return False, ("Rewrite test running: "
+                       f"{running_info(project, test, now)}. Finish it (/tutor:done) "
+                       "before using the AI.")
     if day.get("blocked"):
-        return False, "L'IA est bloquée jusqu'à minuit (test échoué)."
+        return False, "The AI is blocked until midnight (failed test)."
     if day.get("prompts", 0) >= cfg["quota"]:
-        return False, (f"Quota de {cfg['quota']} prompts atteint pour "
-                       "aujourd'hui.")
+        return False, (f"Daily quota of {cfg['quota']} prompts reached.")
     return True, ""

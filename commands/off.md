@@ -1,8 +1,8 @@
 ---
-description: Désactive tuteur-ia dans le projet courant
+description: Disable tutor-ai in the current project
 allowed-tools: Bash(python3:*)
 ---
 
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tuteur.py" off --project "${CLAUDE_PROJECT_DIR}"`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" off --project "${CLAUDE_PROJECT_DIR}"`
 
-Affiche ce résultat tel quel, sans rien ajouter.
+Display this result as is, without adding anything.

@@ -1,4 +1,4 @@
-"""Attribution git et choix du bloc écrit par l'utilisateur."""
+"""Git authorship and choice of a block written by the user."""
 from __future__ import annotations
 
 import fnmatch
@@ -6,7 +6,7 @@ import random
 import subprocess
 from pathlib import Path
 
-from tuteur.blocks import find_blocks
+from tutor.blocks import find_blocks
 
 EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist"}
 EXCLUDED_NAMES = {"package-lock.json", "go.sum", ".gitignore"}
@@ -38,7 +38,7 @@ def user_email(project: Path) -> str:
 
 
 def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
-    """Indices 0-based des lignes dont l'auteur git est `email`."""
+    """0-based indices of the lines whose git author is `email`."""
     if not email:
         return set()
     try:
@@ -53,7 +53,7 @@ def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
     commit_zero = False
     mail = ""
     for line in r.stdout.splitlines():
-        if line.startswith("\t"):  # contenu : fin de l'entrée
+        if line.startswith("\t"):  # content: end of the entry
             idx += 1
             if not commit_zero and mail == want:
                 owned.add(idx)
@@ -71,9 +71,9 @@ def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
 def _excluded(relpath: str) -> bool:
     parts = relpath.split("/")
     name = parts[-1]
-    if any(p in EXCLUDED_DIRS or p == ".tuteur" for p in parts[:-1]):
+    if any(p in EXCLUDED_DIRS or p in (".tutor", ".tuteur") for p in parts[:-1]):
         return True
-    if name in EXCLUDED_NAMES or name == ".tuteur":
+    if name in EXCLUDED_NAMES or name in (".tutor", ".tuteur"):
         return True
     if name.upper().startswith(EXCLUDED_PREFIXES):
         return True
@@ -101,7 +101,7 @@ def pick_block(project: Path, rng: random.Random, cfg: dict):
         if b"\0" in data[:8192]:
             continue
         try:
-            text = data.decode("utf-8")  # rewrite.py lit en utf-8 strict
+            text = data.decode("utf-8")  # rewrite.py reads strict utf-8
         except UnicodeDecodeError:
             continue
         lines = text.splitlines(keepends=True)
