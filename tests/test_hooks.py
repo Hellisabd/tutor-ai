@@ -343,6 +343,15 @@ class TestRestart(HooksBase):
         journal = (state.home() / state.project_id(self.proj) / "journal.jsonl").read_text()
         self.assertIn('"restart"', journal)
         self.assertIn("/tutor:on", r.stdout)
+        self.assertFalse(state.is_active(self.proj))
+
+    def test_restart_allows_a_new_free_exchange(self):
+        self.activate()
+        state.save_project_config(self.proj, {"deadline": "2099-01-01"})
+        state.open_exchange(self.proj, MORNING)
+        self.run_cli("restart")
+        self.assertIsNone(state.load_exchange(self.proj))
+        self.assertTrue(state.open_exchange(self.proj, MORNING))
 
     def test_restart_refused_during_test(self):
         self.activate()
@@ -352,7 +361,7 @@ class TestRestart(HooksBase):
         state.save_day(self.proj, now.date(), day)
         state.save_project_config(self.proj, {"deadline": "2099-01-01"})
         r = self.run_cli("restart")
-        self.assertEqual(r.returncode, 1)
+        self.assertIn("Nothing was reset", r.stdout)
         self.assertTrue(state.is_configured(self.proj))
 
     def test_restart_command_not_counted(self):

@@ -245,3 +245,8 @@ def count_exchange_reply(project: Path) -> None:
     if ex is not None:
         ex["replies"] = int(ex.get("replies", 0)) + 1
         _exchange_path(project).write_text(json.dumps(ex), encoding="utf-8")
+
+
+def reset_exchange(project: Path) -> None:
+    """Allow a new free first exchange (after /tutor:restart)."""
+    _exchange_path(project).unlink(missing_ok=True)

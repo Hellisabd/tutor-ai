@@ -11,7 +11,7 @@ import argparse
 import json
 import os
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from tutor import authorship, context, hooks, indicator, rewrite, state, techs
 
@@ -116,25 +116,33 @@ def _cmd_on(project: Path) -> int:
 
 
 def _cmd_restart(project: Path) -> int:
-    """Forget the settings and the project context, keep the journal and today."""
+    """Forget the settings and the project context, keep the journal and the
+    day files. The project stays disabled until /tutor:on sets it up again."""
+    if not state.is_active(project):
+        print("tutor-ai is not enabled in this project; nothing to restart.")
+        return 0
     now = datetime.now()
-    test = state.load_day(project, now.date()).get("test") or {}
-    if test.get("status") == "running":
-        print("tutor-ai: a rewrite test is running; finish it (/tutor:done) "
-              "before restarting.")
-        return 1
+    for day in (now.date() - timedelta(days=1), now.date()):
+        test = state.load_day(project, day).get("test") or {}
+        if test.get("status") == "running":
+            print("tutor-ai: a rewrite test is running; finish it (/tutor:done) "
+                  "before restarting. Nothing was reset.")
+            return 0
     saved = None
     ctx = project / context.FILENAME
     if ctx.exists():
         backups = state.home() / state.project_id(project) / "backups"
         backups.mkdir(parents=True, exist_ok=True)
-        saved = backups / f"TUTOR-{now.strftime('%Y-%m-%d-%H%M%S')}.md"
+        saved = backups / f"TUTOR-{now.strftime('%Y-%m-%d-%H%M%S-%f')}.md"
         saved.write_bytes(ctx.read_bytes())
         ctx.unlink()
     state.reset_project_config(project)
-    state.log(project, "restart", context_backup=str(saved) if saved else None)
-    print("tutor-ai: settings and project context reset. Today's quota, test and "
-          "the journal are kept.")
+    state.reset_exchange(project)
+    (project / state.MARKER).unlink(missing_ok=True)
+    fields = {"context_backup": str(saved)} if saved else {}
+    state.log(project, "restart", **fields)
+    print("tutor-ai: settings and project context reset; tutor-ai is disabled "
+          "until you set it up again. Today's quota, test and the journal are kept.")
     if saved:
         print(f"Previous {context.FILENAME} saved in {saved}.")
     print("Run /tutor:on to set up the project again.")

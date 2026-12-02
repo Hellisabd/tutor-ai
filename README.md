@@ -50,7 +50,7 @@ The **first** time the context is built, your replies are **not counted** in the
 | `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
 | `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
 | `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule, technologies tested) |
-| `/tutor:restart` | Resets the project settings and context (`TUTOR.md` is saved in `~/.tutor/<id>/backups/`), then `/tutor:on` sets the project up again. The journal, today's quota and test are kept; refused while a test is running |
+| `/tutor:restart` | Resets the project settings and context and disables tutor-ai until `/tutor:on` sets the project up again (with a new free context exchange). `TUTOR.md` is saved in the data directory (`~/.tutor/<id>/backups/`, or under `TUTOR_HOME`). The journal, today's quota and test are kept, and the restart is logged; refused while a test is running |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
 | `/tutor:done` | Finishes the running test and scores it |
