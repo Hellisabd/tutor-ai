@@ -59,7 +59,9 @@ class TestRewrite(RewriteBase):
         self.assertFalse(str(backup).startswith(str(self.proj)))
         self.assertIn("".join(test["original"]), backup.read_text(encoding="utf-8"))
         msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
-        self.assertIn(str(backup), msg)  # the marker is still there: failed
+        self.assertNotIn(str(backup), msg)  # still running: no hint at the original
+        msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
+        self.assertIn(str(backup), msg)
 
     def test_timeout_message_gives_backup(self):
         self.start()
@@ -83,9 +85,23 @@ class TestRewrite(RewriteBase):
         self.assertEqual(t["duration_min"], 10.0)
         self.assertFalse(state.load_day(self.proj, T0.date())["blocked"])
 
-    def test_marker_left_fails(self):
+    def test_marker_left_can_retry_until_time_is_up(self):
         self.start()
-        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        self.assertIn("Not passed yet", msg)
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "running")
+        self.assertFalse(day["blocked"])
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=8))
+        self.file.write_bytes(self.original)
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=12))
+        t = state.load_day(self.proj, T0.date())["test"]
+        self.assertEqual(t["status"], "passed")
+        self.assertEqual(len(t["attempts"]), 3)
+
+    def test_marker_left_fails_when_time_is_up(self):
+        self.start()
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
         day = state.load_day(self.proj, T0.date())
         self.assertEqual(day["test"]["status"], "failed")
         self.assertTrue(day["blocked"])
@@ -206,8 +222,8 @@ class TestRewriteFixes(RewriteBase):
 
     def test_absent_after_failed_test_keeps_block(self):
         self.start()
-        rewrite.finish_test(self.proj, T0 + timedelta(minutes=1))
-        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=2))
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=32))
         self.assertIn("failure", msg)
         self.assertIn("blocked", msg)
         self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=3))[0])

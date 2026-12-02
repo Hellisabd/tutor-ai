@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import random
 from datetime import datetime
-from difflib import SequenceMatcher
 from pathlib import Path
 
-from tutor import state
+from tutor import similarity, state
 from tutor.authorship import pick_block
 
 MARKER = "TUTOR: rewrite the deleted block here"
@@ -34,10 +33,6 @@ def _indent(line: str) -> str:
 def _elapsed_min(test: dict, now: datetime) -> float:
     started = datetime.fromisoformat(test["started_at"])
     return (now - started).total_seconds() / 60.0
-
-
-def _clean(lines: list[str]) -> list[str]:
-    return [s for s in (l.strip() for l in lines) if s]
 
 
 def running_info(project: Path, test: dict, now: datetime) -> str:
@@ -126,10 +121,22 @@ def finish_test(project: Path, now: datetime) -> str:
         zone: list[str] = []
     else:
         zone = lines[prefix:len(lines) - suffix]
-    a, b = _clean(test["original"]), _clean(zone)
-    score = round(SequenceMatcher(None, a, b).ratio(), 2)
+    if any(MARKER in line for line in zone):
+        score = 0.0  # the marker is still there: nothing rewritten yet
+    else:
+        score = similarity.score(test["original"], zone, test["file"])
     duration = round(_elapsed_min(test, now), 2)
-    passed = score >= cfg["pass_ratio"] and duration <= cfg["time_limit_min"]
+    in_time = duration <= cfg["time_limit_min"]
+    passed = score >= cfg["pass_ratio"] and in_time
+    attempts = test.setdefault("attempts", [])
+    attempts.append({"at": now.isoformat(timespec="seconds"), "score": score})
+    if not passed and in_time:
+        state.save_day(project, today, day)
+        state.log(project, "test_attempt", score=score, duration_min=duration)
+        left = cfg["time_limit_min"] - duration
+        return (f"Not passed yet: score {score:.2f}, {cfg['pass_ratio']:.2f} needed. "
+                f"{left:.0f} min left: keep rewriting and run /tutor:done again "
+                "as many times as you want before the time is up.")
     test["status"] = "passed" if passed else "failed"
     test["score"] = score
     test["duration_min"] = duration
@@ -138,9 +145,10 @@ def finish_test(project: Path, now: datetime) -> str:
     day["test"] = test
     state.save_day(project, today, day)
     state.log(project, "test_finished", status=test["status"], score=score,
-              duration_min=duration)
+              duration_min=duration, attempts=len(attempts))
     if passed:
-        return (f"Test passed: score {score:.2f} in {duration:.1f} min. "
+        return (f"Test passed: score {score:.2f} in {duration:.1f} min "
+                f"({len(attempts)} attempt{'s' if len(attempts) > 1 else ''}). "
                 "The AI stays available.")
     return (f"Test failed: score {score:.2f} in {duration:.1f} min. "
             "The AI is blocked until midnight." + _backup_note(test))
