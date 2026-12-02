@@ -78,7 +78,11 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
         return "Absence declared today: no rewrite test."
     if day.get("test"):
         return "A rewrite test already exists today."
-    if state.find_running_test(project, now):
+    found = state.find_running_test(project, now)
+    if found and _elapsed_min(found[2], now) > state.load_config(project)["time_limit_min"]:
+        ai_allowed(project, now)  # close yesterday's expired test first
+        found = None
+    if found:
         return "Yesterday's rewrite test is still running: finish it with /tutor:done."
     left = state.days_left(project, today)
     if left is not None and left < 0:

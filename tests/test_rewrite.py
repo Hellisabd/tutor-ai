@@ -264,7 +264,9 @@ class TestRewriteFixes(RewriteBase):
     def test_yesterday_afternoon_timeout_does_not_block_today(self):
         self.start()  # T0, time limit 30 min, never finished
         tomorrow = T0 + timedelta(days=1)
-        rewrite.ai_allowed(self.proj, tomorrow.replace(hour=9))
+        msg = rewrite.start_test(self.proj, tomorrow, random.Random(1))
+        self.assertNotIn("still running", msg)
+        self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "failed")
         self.assertFalse(state.load_day(self.proj, tomorrow.date())["blocked"])
 
     def test_pick_skips_non_utf8(self):
