@@ -115,32 +115,57 @@ def _cmd_on(project: Path) -> int:
     return 0
 
 
-UPDATE_STEPS = (["claude", "plugin", "marketplace", "update", "tutor-ai"],
-                ["claude", "plugin", "update", "tutor@tutor-ai"])
+UPDATE_MARKETPLACE = ["claude", "plugin", "marketplace", "update", "tutor-ai"]
+UPDATE_PLUGIN = ["claude", "plugin", "update", "tutor@tutor-ai"]
+UPDATE_SCOPES = (None, "project", "local")  # None: the CLI default (user)
+UPDATE_BUDGET_S = 100  # under the 2-minute limit of a command's `!` step
 
 
 def _cmd_update() -> int:
     """Update the marketplace then the plugin with the Claude Code CLI. The new
-    version loads after /reload-plugins (a plugin cannot reload itself)."""
+    version loads after /reload-plugins (a plugin cannot reload itself).
+    Always exits 0: a slash command's `!` step must show the message."""
     import shutil
     import subprocess
+    import time
     if not shutil.which("claude"):
         print("tutor-ai: the `claude` command was not found; update with /plugin "
               "(Marketplaces tab, tutor-ai, Update).")
         return 0
-    for cmd in UPDATE_STEPS:
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
-                               stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            print(f"tutor-ai: `{' '.join(cmd)}` failed: {exc}")
-            return 0
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    deadline = time.monotonic() + UPDATE_BUDGET_S
+
+    def run(cmd):
+        left = deadline - time.monotonic()
+        if left <= 1:
+            raise subprocess.TimeoutExpired(cmd, 0)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=left,
+                           stdin=subprocess.DEVNULL, env=env)
         out = (r.stdout + r.stderr).strip()
         print(f"$ {' '.join(cmd)}\n{out or '(no output)'}")
-        if r.returncode != 0:
-            print(f"tutor-ai: update failed (exit code {r.returncode}).")
+        return r.returncode, out
+
+    try:
+        code, _ = run(UPDATE_MARKETPLACE)
+        if code != 0:
+            print(f"tutor-ai: marketplace update failed (exit code {code}).")
             return 0
-    print("Type /reload-plugins to load the new version (or open a new session).")
+        for scope in UPDATE_SCOPES:
+            cmd = UPDATE_PLUGIN + (["--scope", scope] if scope else [])
+            code, out = run(cmd)
+            if code == 0:
+                break
+        else:
+            print(f"tutor-ai: plugin update failed (exit code {code}).")
+            return 0
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"tutor-ai: update stopped: {exc}")
+        return 0
+    if "already" in out.lower() or "up to date" in out.lower():
+        print("tutor-ai is already up to date.")
+    else:
+        print("Type /reload-plugins now to load the new version (or open a new "
+              "session): until then, tutor-ai may not work correctly.")
     return 0
 
 
