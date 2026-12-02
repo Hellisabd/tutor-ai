@@ -246,3 +246,49 @@ class TestUpdate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoUpdateTest(unittest.TestCase):
+    def setUp(self):
+        from tutor import autoupdate
+        self.au = autoupdate
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        from unittest import mock
+        p = mock.patch.dict(os.environ, {"TUTOR_HOME": self.home.name})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_not_started_outside_the_plugin_cache(self):
+        from datetime import datetime
+        self.assertFalse(self.au.installed_copy())
+        self.assertFalse(self.au.start(datetime(2026, 12, 2, 10)))
+        self.assertEqual(self.au.version(), "dev")
+
+    def test_started_then_throttled(self):
+        from datetime import datetime, timedelta
+        from unittest import mock
+        t = datetime(2026, 12, 2, 10)
+        with mock.patch.object(self.au, "installed_copy", return_value=True), \
+                mock.patch.object(self.au, "find_claude", return_value="/bin/claude"), \
+                mock.patch("subprocess.Popen") as popen:
+            self.assertTrue(self.au.start(t))
+            self.assertFalse(self.au.start(t + timedelta(minutes=5)))
+            self.assertTrue(self.au.start(t + timedelta(minutes=11)))
+            self.assertEqual(popen.call_count, 2)
+            with mock.patch.dict(os.environ, {"TUTOR_AUTOUPDATE": "0"}):
+                self.assertFalse(self.au.start(t + timedelta(hours=1)))
+
+    def test_notice_shown_once_and_only_to_the_old_copy(self):
+        from unittest import mock
+        with mock.patch.object(self.au, "find_claude", return_value="/bin/claude"), \
+                mock.patch.object(self.au, "run_updates", return_value=(True, "Updated")):
+            self.au.background()
+        self.assertIn("/reload-plugins", self.au.pop_notice())
+        self.assertEqual(self.au.pop_notice(), "")
+        with mock.patch.object(self.au, "find_claude", return_value="/bin/claude"), \
+                mock.patch.object(self.au, "run_updates", return_value=(True, "already at the latest")):
+            self.au.background()
+        self.assertEqual(self.au.pop_notice(), "")
+        (self.au.state.home() / self.au.NOTICE).write_text('{"root": "/elsewhere"}')
+        self.assertEqual(self.au.pop_notice(), "")

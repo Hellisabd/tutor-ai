@@ -1,0 +1,157 @@
+"""Update tutor-ai in the background at each new session.
+
+Claude Code's own auto-update waits for the first message plus up to ten
+minutes, and only for marketplaces where it was turned on. Here the
+session-start hook starts a detached `claude plugin marketplace update` then
+`claude plugin update` (at most every THROTTLE_MIN minutes), and the next
+prompt says to type /reload-plugins when a new version was installed.
+Turned off with TUTOR_AUTOUPDATE=0, and when the plugin is not run from the
+Claude Code plugin cache (a development copy loaded with --plugin-dir).
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from tutor import state
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+THROTTLE_MIN = 10
+BUDGET_S = 100
+STAMP = "autoupdate.json"
+NOTICE = "update_notice.json"
+LOG = "autoupdate.log"
+MARKETPLACE = ["plugin", "marketplace", "update", "tutor-ai"]
+PLUGIN = ["plugin", "update", "tutor@tutor-ai"]
+SCOPES = (None, "project", "local")  # None: the CLI default (user)
+
+
+def find_claude() -> str | None:
+    """The `claude` command: in the PATH, or where the official installer puts
+    it (~/.local/bin), which the PATH of an editor extension often lacks."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    for name in ("claude", "claude.exe"):
+        path = Path.home() / ".local" / "bin" / name
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
+
+
+def installed_copy() -> bool:
+    """True when this code runs from the Claude Code plugin cache."""
+    return "/plugins/cache/" in PLUGIN_ROOT.as_posix()
+
+
+def version() -> str:
+    """The version running now: plugin.json's `version` if set, else the name
+    of the cache folder (the commit), else "dev"."""
+    try:
+        data = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json")
+                          .read_text(encoding="utf-8"))
+        if data.get("version"):
+            return str(data["version"])
+    except (OSError, ValueError):
+        pass
+    return PLUGIN_ROOT.name if installed_copy() else "dev"
+
+
+def run_updates(claude: str, echo=print) -> tuple[bool, str]:
+    """Marketplace then plugin update. (succeeded, output of the plugin step)."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    deadline = time.monotonic() + BUDGET_S
+
+    def run(args):
+        left = deadline - time.monotonic()
+        if left <= 1:
+            raise subprocess.TimeoutExpired(args, 0)
+        r = subprocess.run([claude] + args, capture_output=True, text=True, timeout=left,
+                           stdin=subprocess.DEVNULL, env=env)
+        out = (r.stdout + r.stderr).strip()
+        echo(f"$ claude {' '.join(args)}\n{out or '(no output)'}")
+        return r.returncode, out
+
+    try:
+        code, _ = run(MARKETPLACE)
+        if code != 0:
+            echo(f"tutor-ai: marketplace update failed (exit code {code}).")
+            return False, ""
+        for scope in SCOPES:
+            code, out = run(PLUGIN + (["--scope", scope] if scope else []))
+            if code == 0:
+                return True, out
+        echo(f"tutor-ai: plugin update failed (exit code {code}).")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        echo(f"tutor-ai: update stopped: {exc}")
+    return False, ""
+
+
+def is_newer(out: str) -> bool:
+    low = out.lower()
+    return not ("already" in low or "up to date" in low)
+
+
+def start(now: datetime) -> bool:
+    """Start the background update unless turned off or run recently."""
+    if os.environ.get("TUTOR_AUTOUPDATE", "1") == "0" or not installed_copy():
+        return False
+    stamp = state.home() / STAMP
+    try:
+        last = datetime.fromisoformat(json.loads(stamp.read_text(encoding="utf-8"))["at"])
+        if now - last < timedelta(minutes=THROTTLE_MIN):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if not find_claude():
+        return False
+    try:
+        stamp.write_text(json.dumps({"at": now.isoformat(timespec="seconds")}),
+                         encoding="utf-8")
+        script = PLUGIN_ROOT / "scripts" / "tutor.py"
+        subprocess.Popen([sys.executable, str(script), "autoupdate"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True,
+                         env={k: v for k, v in os.environ.items() if k != "CLAUDECODE"})
+    except OSError:
+        return False
+    return True
+
+
+def background() -> int:
+    """Body of the detached process: update, then leave a notice if a new
+    version was installed."""
+    claude = find_claude()
+    if not claude:
+        return 0
+    lines: list[str] = []
+    ok, out = run_updates(claude, lines.append)
+    try:
+        (state.home() / LOG).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if ok and is_newer(out):
+            (state.home() / NOTICE).write_text(
+                json.dumps({"root": str(PLUGIN_ROOT)}), encoding="utf-8")
+    except OSError:
+        pass
+    return 0
+
+
+def pop_notice() -> str:
+    """The message to show once after a background update, or "". Nothing
+    when this session already runs a newer copy than the one that updated."""
+    path = state.home() / NOTICE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+    except (OSError, ValueError):
+        return ""
+    if data.get("root") != str(PLUGIN_ROOT):
+        return ""
+    return ("tutor-ai was updated in the background: type /reload-plugins to "
+            "use the new version (or open a new session).")

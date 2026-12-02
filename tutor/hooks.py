@@ -10,7 +10,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from tutor import context, indicator, rewrite, state
+from tutor import autoupdate, context, indicator, rewrite, state
 
 Result = tuple  # (stdout_json | None, exit_code, stderr)
 
@@ -188,9 +188,14 @@ def main(argv: list[str], stdin=sys.stdin, stdout=sys.stdout,
         data = json.loads(stdin.read() or "{}")
         now = datetime.now()
         if name == "session-start":
+            autoupdate.start(now)
             out, code, err = on_session_start(data, now)
         elif name == "prompt":
             out, code, err = on_prompt(data, now)
+            notice = autoupdate.pop_notice()
+            if notice:
+                out = dict(out or {})
+                out["systemMessage"] = (notice + " " + out.get("systemMessage", "")).strip()
         elif name == "pre-tool":
             out, code, err = on_pre_tool(data, now)
         else:

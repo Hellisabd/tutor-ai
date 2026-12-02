@@ -13,7 +13,7 @@ import os
 import random
 from datetime import datetime
 
-from tutor import authorship, context, history, hooks, indicator, rewrite, state, techs
+from tutor import authorship, autoupdate, context, history, hooks, indicator, rewrite, state, techs
 
 
 _STATUS = {"running": "running", "passed": "passed", "failed": "failed",
@@ -115,44 +115,15 @@ def _cmd_on(project: Path) -> int:
     return 0
 
 
-UPDATE_MARKETPLACE = ["claude", "plugin", "marketplace", "update", "tutor-ai"]
-UPDATE_PLUGIN = ["claude", "plugin", "update", "tutor@tutor-ai"]
-
-UPDATE_SCOPES = (None, "project", "local")  # None: the CLI default (user)
-UPDATE_BUDGET_S = 100  # under the 2-minute limit of a command's `!` step
-
-
-def _find_claude() -> str | None:
-    """The `claude` command: in the PATH, or where the official installer puts
-    it (~/.local/bin), which the PATH of an editor extension often lacks."""
-    import shutil
-    found = shutil.which("claude")
-    if found:
-        return found
-    for name in ("claude", "claude.exe"):
-        path = Path.home() / ".local" / "bin" / name
-        if path.is_file() and os.access(path, os.X_OK):
-            return str(path)
-    return None
-
-
-def _version() -> str:
-    """Version of the plugin copy running this code."""
-    try:
-        data = json.loads((indicator.PLUGIN_ROOT / ".claude-plugin" / "plugin.json")
-                          .read_text(encoding="utf-8"))
-        return str(data.get("version") or "?")
-    except (OSError, ValueError):
-        return "?"
+UPDATE_MARKETPLACE = ["claude"] + autoupdate.MARKETPLACE
+UPDATE_PLUGIN = ["claude"] + autoupdate.PLUGIN
 
 
 def _cmd_update() -> int:
     """Update the marketplace then the plugin with the Claude Code CLI. The new
     version loads after /reload-plugins (a plugin cannot reload itself).
     Always exits 0: a slash command's `!` step must show the message."""
-    import subprocess
-    import time
-    claude = _find_claude()
+    claude = autoupdate.find_claude()
     if not claude:
         print("tutor-ai: the `claude` command was not found (the VS Code extension "
               "does not install it). In a terminal (bash), not in Claude, run:\n"
@@ -162,37 +133,11 @@ def _cmd_update() -> int:
               "and add ~/.local/bin to your PATH. Or, in Claude run from a terminal: /plugin. "
               "Then type /reload-plugins here.")
         return 0
-    print(f"tutor-ai {_version()} is running now.")
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
-    deadline = time.monotonic() + UPDATE_BUDGET_S
-
-    def run(cmd):
-        left = deadline - time.monotonic()
-        if left <= 1:
-            raise subprocess.TimeoutExpired(cmd, 0)
-        r = subprocess.run([claude] + cmd[1:], capture_output=True, text=True, timeout=left,
-                           stdin=subprocess.DEVNULL, env=env)
-        out = (r.stdout + r.stderr).strip()
-        print(f"$ {' '.join(cmd)}\n{out or '(no output)'}")
-        return r.returncode, out
-
-    try:
-        code, _ = run(UPDATE_MARKETPLACE)
-        if code != 0:
-            print(f"tutor-ai: marketplace update failed (exit code {code}).")
-            return 0
-        for scope in UPDATE_SCOPES:
-            cmd = UPDATE_PLUGIN + (["--scope", scope] if scope else [])
-            code, out = run(cmd)
-            if code == 0:
-                break
-        else:
-            print(f"tutor-ai: plugin update failed (exit code {code}).")
-            return 0
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"tutor-ai: update stopped: {exc}")
+    print(f"tutor-ai {autoupdate.version()} is running now.")
+    ok, out = autoupdate.run_updates(claude)
+    if not ok:
         return 0
-    if "already" in out.lower() or "up to date" in out.lower():
+    if not autoupdate.is_newer(out):
         print("tutor-ai is already up to date.")
     else:
         print("Type /reload-plugins now to load the new version (or open a new "
@@ -234,10 +179,10 @@ def _cmd_context(project: Path) -> int:
 
 def _cmd_status(project: Path) -> int:
     if not state.is_active(project):
-        print(f"tutor-ai {_version()} is not enabled in this project "
+        print(f"tutor-ai {autoupdate.version()} is not enabled in this project "
               "(/tutor:on to enable it).")
         return 0
-    print(f"tutor-ai version {_version()}.")
+    print(f"tutor-ai version {autoupdate.version()}.")
     now = datetime.now()
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
@@ -310,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
                                             "techs", "test", "done", "absent", "status",
-                                            "update", "hook"])
+                                            "update", "autoupdate", "hook"])
     parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -347,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_on(project)
     if args.command == "off":
         return _cmd_off(project)
+    if args.command == "autoupdate":  # the detached process of the session-start hook
+        return autoupdate.background()
     if args.command == "update":
         return _cmd_update()
     if args.command == "status":

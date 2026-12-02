@@ -181,22 +181,15 @@ Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context`
 
 ## Updates
 
-A new version exists only once its pull request is **merged into `main`** with a bumped `version` (an open PR is not published). `/tutor:status` shows the version running now.
+**Automatic, built in**: at each new session, tutor-ai checks in the background whether `main` has changed (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`, at most every 10 minutes, without slowing the start). When a new version was installed, the next message shows: *tutor-ai was updated in the background: type /reload-plugins*. Type it, or open a new session. Nothing to turn on, in every environment where the plugin is installed; it needs the `claude` command (in the PATH or in `~/.local/bin`). Last run: `~/.tutor/autoupdate.log`. Turn it off with `TUTOR_AUTOUPDATE=0`.
 
-**Automatic (recommended)**, once per environment (WSL, Windows, each machine): in Claude Code, `/plugin` → **Marketplaces** tab → `tutor-ai` → enable auto-update (off by default for third-party marketplaces). How it works:
-- it does **not** run when Claude starts: after your **first message** of a session, Claude Code waits a random delay of **up to 10 minutes**, then refreshes the marketplace and updates the plugin on disk;
-- it then shows `Plugin updated: tutor · Run /reload-plugins to apply`: type `/reload-plugins` to use the new version right away, or it loads at the next launch;
-- it is turned off if `DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` is set (unless `FORCE_AUTOUPDATE_PLUGINS=1`), and if the repository becomes private, it needs a git credential that never prompts (for GitHub: `gh auth login` then `gh auth setup-git`).
+What counts as a new version: **every commit merged into `main`**. The plugin has no `version` field on purpose, so its version is the commit (`claude plugin validate` warns about it; with a `version` field, users would stay on their copy until it is bumped). Pushing a branch or opening a pull request publishes nothing.
 
-So right after a merge, auto-update may take a session and a few minutes to arrive.
+**Right away**: `/tutor:update` does the same update in front of you and shows the version running before. Then type `/reload-plugins` (a plugin cannot reload itself; `/tutor:off` then `/tutor:on` does not load a new version). Without the `claude` command (VS Code extension only), it prints the two commands to run in a terminal.
 
-**Right away**: `/tutor:update` updates the marketplace and the plugin (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`) and shows the version running before. Then type `/reload-plugins` (a plugin cannot reload itself). It needs the `claude` command, found in the PATH or in `~/.local/bin`; without it (VS Code extension only), it prints the two commands to run in a terminal. `/tutor:off` then `/tutor:on` does not load a new version.
+**To check**: `/tutor:status` shows the version running (the commit), `claude plugin list` in a terminal the version installed.
 
-**To check**: `/tutor:status` (version running), `claude plugin list` in a terminal (version installed).
-
-**To publish**: bump the `version` field of `.claude-plugin/plugin.json` in every published change (and set it only there, not in `marketplace.json`): users stay on their copy until this string changes, with `/tutor:update` as with auto-update.
-
-Docs: [plugin loading and auto-update](https://code.claude.com/docs/en/plugins/loading), [hosting a marketplace](https://code.claude.com/docs/en/plugins/host-marketplace).
+Claude Code also has its own auto-update (`/plugin` → **Marketplaces** → `tutor-ai` → enable auto-update), but it does not run when Claude starts: after the first message of a session it waits a random delay of up to 10 minutes. The built-in one above is faster; both can stay on. See [plugin loading and auto-update](https://code.claude.com/docs/en/plugins/loading).
 
 ## Tests
 
