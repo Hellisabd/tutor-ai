@@ -118,6 +118,9 @@ def _cmd_on(project: Path) -> int:
 UPDATE_MARKETPLACE = ["claude", "plugin", "marketplace", "update", "tutor-ai"]
 UPDATE_PLUGIN = ["claude", "plugin", "update", "tutor@tutor-ai"]
 
+UPDATE_SCOPES = (None, "project", "local")  # None: the CLI default (user)
+UPDATE_BUDGET_S = 100  # under the 2-minute limit of a command's `!` step
+
 
 def _find_claude() -> str | None:
     """The `claude` command: in the PATH, or where the official installer puts
@@ -131,8 +134,6 @@ def _find_claude() -> str | None:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
     return None
-UPDATE_SCOPES = (None, "project", "local")  # None: the CLI default (user)
-UPDATE_BUDGET_S = 100  # under the 2-minute limit of a command's `!` step
 
 
 def _cmd_update() -> int:

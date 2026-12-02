@@ -114,8 +114,8 @@ class TestCli(unittest.TestCase):
             self.assertTrue(text.startswith("---\n"), f)
             front = text.split("---", 2)[1]
             self.assertIn("description:", front)
-            self.assertIn("allowed-tools: Bash(python3:*)", front)
-            self.assertIn("tutor.py", text)
+            self.assertIn("allowed-tools: Bash(sh:*)", front)
+            self.assertIn("scripts/run.sh", text)
 
     def test_manifests_valid(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
@@ -240,7 +240,8 @@ class TestUpdate(unittest.TestCase):
         exe.write_text("#!/bin/sh\n")
         exe.chmod(0o755)
         calls, out = self.update([(0, "ok"), (0, "Updated")], which=None)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls, [self.cli.UPDATE_MARKETPLACE, self.cli.UPDATE_PLUGIN])
+        self.assertIn("/reload-plugins", out)
 
 
 if __name__ == "__main__":

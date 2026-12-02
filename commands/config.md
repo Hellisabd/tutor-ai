@@ -1,13 +1,13 @@
 ---
 description: Change the tutor-ai settings of this project (deadline, lines, quota, schedule)
-allowed-tools: Bash(python3:*), AskUserQuestion
+allowed-tools: Bash(sh:*), AskUserQuestion
 ---
 
 Current settings:
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}"`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" config --project "${CLAUDE_PROJECT_DIR}"`
 
 Technologies in the project:
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" techs --project "${CLAUDE_PROJECT_DIR}"`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" techs --project "${CLAUDE_PROJECT_DIR}"`
 
 Follow exactly these steps, without writing any file yourself:
 
@@ -23,7 +23,7 @@ Follow exactly these steps, without writing any file yourself:
    themselves (same syntax as .gitignore); never write that file yourself.
 
 3. Run with Bash, passing only the changed settings:
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}" [--deadline YYYY-MM-DD] [--max-lines N] [--quota N] [--test-hour H] [--time-limit M] [--techs A,B]`
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" config --project "${CLAUDE_PROJECT_DIR}" [--deadline YYYY-MM-DD] [--max-lines N] [--quota N] [--test-hour H] [--time-limit M] [--techs A,B]`
 
 4. Display its result as is. If it refuses some settings, ask only the related questions again and rerun.
 

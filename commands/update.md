@@ -1,10 +1,10 @@
 ---
 description: Update tutor-ai to its latest version, then reload it
-allowed-tools: Bash(python3:*)
+allowed-tools: Bash(sh:*)
 ---
 
 Update of the marketplace and of the plugin:
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" update --project "${CLAUDE_PROJECT_DIR}"`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" update --project "${CLAUDE_PROJECT_DIR}"`
 
 Tell the student in two short sentences what happened (updated to a new version, already
 up to date, or an error to show as is). If a new version was installed, tell them to type

@@ -20,7 +20,7 @@ In Claude (the `claude` command), type:
 
 ### From the VS Code extension
 
-The extension has no `/plugin` command and does not install the `claude` command. Install from a terminal, then load the plugin in the extension:
+The extension does not install the `claude` command, and `/plugin` may answer "isn't available in this environment" (recent versions offer `/plugins`, plural, which opens a Manage plugins panel: try it first). Otherwise install from a terminal, then load the plugin in the extension:
 
 1. In a terminal (bash), install the `claude` command if `claude --version` fails:
    ```
@@ -47,6 +47,14 @@ The extension has no `/plugin` command and does not install the `claude` command
 | VS Code extension | `/reload-plugins`, `/tutor:on`... | no, never |
 
 Commands starting with `/` only work inside Claude, never in bash.
+
+### Several environments (Windows, WSL, remote machines)
+
+A plugin installed with `/plugin` or `claude plugin install` is stored in the `~/.claude` of **that environment**. The terminal, the desktop app and the VS Code extension of one system share it, but Windows and WSL each have their own home, so each has its own `~/.claude`: a plugin installed on Windows is missing in WSL, and the reverse. The same goes for a remote machine or a container (VS Code Remote, SSH).
+
+Install it once in each environment where you run Claude, with the two commands above (in bash, `claude plugin ...`; in Claude, `/plugin ...`), and check that `python3 --version` works there too. To see whether it is there: `claude plugin list` in bash, or `/tutor:status` in Claude.
+
+Plugins turned on in your claude.ai account (claude.ai/customize/plugins) are synced to every Claude Code where you sign in with that account; plugins installed from the command line are not added to the account. Whether this private marketplace can be added there has not been checked yet.
 
 ### Upgrading from `tuteur` (0.2.0 and earlier)
 
