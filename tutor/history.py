@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -37,29 +39,35 @@ def _seed(project: Path) -> list[dict]:
     folder = state.home() / state.project_id(project)
     for path in sorted(folder.glob("????-??-??.json")):
         try:
-            test = json.loads(path.read_text(encoding="utf-8")).get("test") or {}
+            test = json.loads(path.read_text(encoding="utf-8")).get("test")
         except (OSError, ValueError, AttributeError):
             continue
-        if test.get("status") in (PASSED, FAILED) and test.get("original"):
+        if isinstance(test, dict) and test.get("status") in (PASSED, FAILED) and test.get("original"):
             _apply(entries, test["file"], test["original"], test["status"], path.stem)
     return list(entries.values())
 
 
 def load(project: Path) -> list[dict]:
+    """The history; started from the past day files when there is none yet.
+    An unreadable file gives an empty history rather than a reseeded one."""
+    if not _path(project).exists():
+        return _seed(project)
     try:
         data = json.loads(_path(project).read_text(encoding="utf-8"))
         blocks = data.get("blocks")
-        if isinstance(blocks, list):
-            return [b for b in blocks if isinstance(b, dict) and "key" in b]
     except (OSError, ValueError, AttributeError):
-        pass
-    return _seed(project)
+        return []
+    if not isinstance(blocks, list):
+        return []
+    return [b for b in blocks if isinstance(b, dict) and "key" in b]
 
 
 def _save(project: Path, blocks: list[dict]) -> None:
-    _path(project).parent.mkdir(parents=True, exist_ok=True)
-    _path(project).write_text(json.dumps({"blocks": blocks}, ensure_ascii=False),
-                              encoding="utf-8")
+    path = _path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)  # never a half-written history
 
 
 def _apply(entries: dict, rel: str, original: list[str], status: str, day: str) -> None:
@@ -112,21 +120,41 @@ def locate(lines: list[str], original: list[str]) -> tuple[int, int] | None:
     return None
 
 
+_BOILERPLATE = set("""if else elif end fi done then do return err nil null None NULL
+true false True False break continue pass try catch except finally""".split())
+
+
+def _meaningful(lines: list[str]) -> Counter:
+    """Lines that say something: at least two words or numbers that are not
+    boilerplate (so not `}`, `return err`, `if err != nil {`)."""
+    def says(line: str) -> bool:
+        words = [w for w in re.findall(r"[A-Za-z_]\w*|\d+", line)
+                 if w not in _BOILERPLATE]
+        return len(words) >= 2
+    return Counter(s for s in clean(lines) if says(s))
+
+
 def passed_filter(project: Path):
     """A function telling whether a candidate block (file, lines) repeats a
-    passed block: same content, or most of its lines in a passed block of
-    the same file."""
+    passed block of the same file: same content, most of the candidate's
+    meaningful lines from a passed block, or most of a passed block inside
+    the candidate (a larger block around it)."""
     passed = [b for b in load(project) if b.get("status") == PASSED]
     keys = {b["key"] for b in passed}
     by_file: dict[str, list[Counter]] = {}
     for b in passed:
-        by_file.setdefault(b["file"], []).append(Counter(clean(b["lines"])))
+        by_file.setdefault(b["file"], []).append(_meaningful(b["lines"]))
 
     def seen(rel: str, lines: list[str]) -> bool:
         if key(lines) in keys:
             return True
-        mine = Counter(clean(lines))
-        total = sum(mine.values()) or 1
-        return any(sum((mine & old).values()) / total >= OVERLAP
-                   for old in by_file.get(rel, []))
+        mine = _meaningful(lines)
+        for old in by_file.get(rel, []):
+            common = sum((mine & old).values())
+            if not common:
+                continue
+            if (common / (sum(mine.values()) or 1) >= OVERLAP
+                    or common / (sum(old.values()) or 1) >= OVERLAP):
+                return True
+        return False
     return seen

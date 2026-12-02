@@ -76,13 +76,36 @@ class TestHistory(RewriteBase):
         self.assertEqual(keys, {history.key(first["original"]): "passed"})
 
     def test_overlap_with_passed_block(self):
-        seen = None
         history.record(self.proj, "a.py", ["    a0 = x + 0\n", "    a1 = x + 1\n",
                                            "    a2 = x + 2\n"], "passed", "2026-11-30")
         seen = history.passed_filter(self.proj)
         self.assertTrue(seen("a.py", ["    a0 = x + 0\n", "    a1 = x + 1\n", "    zz\n"]))
         self.assertFalse(seen("b.py", ["    a0 = x + 0\n", "    a1 = x + 1\n", "    zz\n"]))
         self.assertFalse(seen("a.py", ["    b0 = 1\n", "    b1 = 2\n", "    a0 = x + 0\n"]))
+        big = ["def h(x):\n"] + [f"    c{i} = x - {i}\n" for i in range(8)] + [
+            "    a0 = x + 0\n", "    a1 = x + 1\n", "    a2 = x + 2\n"]
+        self.assertTrue(seen("a.py", big))  # contains the passed block
+
+    def test_boilerplate_lines_do_not_count(self):
+        history.record(self.proj, "a.go", ["if err != nil {\n", "return err\n", "}\n",
+                                           "total := compute(items)\n"], "passed", "d")
+        seen = history.passed_filter(self.proj)
+        self.assertFalse(seen("a.go", ["if err != nil {\n", "return err\n", "}\n",
+                                       "other := load(path)\n"]))
+
+    def test_git_failure_keeps_failed_blocks(self):
+        from unittest import mock
+        _, first = self.run_test(T0, False)
+        with mock.patch.object(rewrite.authorship, "candidate_files", return_value=[]):
+            rewrite._retest_block(self.proj, state.load_config(self.proj))
+        statuses = {b["key"]: b["status"] for b in history.load(self.proj)}
+        self.assertEqual(statuses[history.key(first["original"])], "failed")
+
+    def test_corrupt_history_not_reseeded(self):
+        self.run_test(T0, True)
+        path = state.home() / state.project_id(self.proj) / "history.json"
+        path.write_text("{broken", encoding="utf-8")
+        self.assertEqual(history.load(self.proj), [])
 
 
 if __name__ == "__main__":

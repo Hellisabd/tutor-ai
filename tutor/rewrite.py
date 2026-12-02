@@ -72,20 +72,28 @@ def _backup_note(test: dict) -> str:
 
 
 def _retest_block(project: Path, cfg: dict):
-    """The oldest failed block still found in its file, as (file, start, end);
-    a failed block that cannot be found anymore is dropped."""
+    """The oldest failed block still found in its file, as (file, start, end).
+    A block is dropped only when its file was read and no longer holds it; a
+    file that is unreadable or excluded for now just skips it this time."""
     allowed = set(authorship.candidate_files(project, cfg))
+    if not allowed:  # git failed or nothing to pick: keep the history as it is
+        return None
     for entry in history.to_retest(project):
         rel = entry["file"]
+        if rel not in allowed:
+            continue
         try:
             lines = _read_lines(Path(project) / rel)
         except (OSError, UnicodeDecodeError):
-            lines = []
-        where = history.locate(lines, entry["lines"]) if rel in allowed else None
-        if where:
-            return rel, where[0], where[1]
-        history.mark_gone(project, entry["key"])
-        state.log(project, "retest_dropped", file=rel)
+            continue
+        where = history.locate(lines, entry["lines"])
+        if where is None:
+            history.mark_gone(project, entry["key"])
+            state.log(project, "retest_dropped", file=rel)
+            continue
+        if where[1] - where[0] > cfg.get("max_lines", 15):
+            continue  # blank lines added in between: too long to delete now
+        return rel, where[0], where[1]
     return None
 
 
