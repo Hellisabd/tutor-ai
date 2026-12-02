@@ -5,7 +5,7 @@ import random
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tutor import similarity, state
+from tutor import authorship, history, similarity, state
 from tutor.authorship import pick_block
 
 MARKER = "TUTOR: rewrite the deleted block here"
@@ -71,6 +71,30 @@ def _backup_note(test: dict) -> str:
     return f" The original block is saved in {backup}." if backup else ""
 
 
+def _retest_block(project: Path, cfg: dict):
+    """The oldest failed block still found in its file, as (file, start, end);
+    a failed block that cannot be found anymore is dropped."""
+    allowed = set(authorship.candidate_files(project, cfg))
+    for entry in history.to_retest(project):
+        rel = entry["file"]
+        try:
+            lines = _read_lines(Path(project) / rel)
+        except (OSError, UnicodeDecodeError):
+            lines = []
+        where = history.locate(lines, entry["lines"]) if rel in allowed else None
+        if where:
+            return rel, where[0], where[1]
+        history.mark_gone(project, entry["key"])
+        state.log(project, "retest_dropped", file=rel)
+    return None
+
+
+def _record(project: Path, test: dict, day) -> None:
+    if test.get("original") and test.get("status") in (history.PASSED, history.FAILED):
+        history.record(project, test["file"], test["original"], test["status"],
+                       str(day))
+
+
 def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     today = now.date()
     day = state.load_day(project, today)
@@ -88,7 +112,10 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     if left is not None and left < 0:
         return "Project deadline passed: no more rewrite tests."
     cfg = state.load_config(project)
-    picked = pick_block(project, rng, cfg)
+    picked = _retest_block(project, cfg)
+    retest = picked is not None
+    if not retest:
+        picked = pick_block(project, rng, cfg, history.passed_filter(project))
     if picked is None:
         day["test"] = {"status": "skipped"}
         state.save_day(project, today, day)
@@ -113,11 +140,13 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
         "original": original,
         "started_at": now.isoformat(),
         "status": "running",
+        "retest": retest,
     }
     state.save_day(project, today, day)
     state.log(project, "test_started", file=rel, line=start + 1,
-              lines=len(original))
-    return (f"Rewrite test: the {len(original)}-line block of "
+              lines=len(original), retest=retest)
+    again = "Same block as a test you failed before: " if retest else ""
+    return (f"Rewrite test: {again}the {len(original)}-line block of "
             f"{rel} starting at line {start + 1} has been deleted. "
             f"Rewrite it within {cfg['time_limit_min']} minutes, then run /tutor:done.")
 
@@ -156,6 +185,7 @@ def finish_test(project: Path, now: datetime) -> str:
                 f"{left:.0f} min left: keep rewriting and run /tutor:done again "
                 "as many times as you want before the time is up.")
     test["status"] = "passed" if passed else "failed"
+    _record(project, test, today)
     test["score"] = score
     test["duration_min"] = duration
     if not passed:
@@ -229,6 +259,7 @@ def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, 
         limit = cfg["time_limit_min"]
         if _elapsed_min(test, now) > limit:
             test["status"] = "failed"
+            _record(project, test, today)
             day["blocked"] = True
             state.save_day(project, today, day)
             _block_today(project, now, today, test)

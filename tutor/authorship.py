@@ -136,7 +136,9 @@ def candidate_files(project: Path, cfg: dict,
             and _inside(project, f)]
 
 
-def pick_block(project: Path, rng: random.Random, cfg: dict):
+def pick_block(project: Path, rng: random.Random, cfg: dict, seen=None):
+    """A random block of the student's own code, as (file, start, end).
+    `seen(file, lines)` returns True for blocks that must not be picked."""
     if not is_git_repo(project):
         return None
     email = user_email(project)
@@ -167,7 +169,8 @@ def pick_block(project: Path, rng: random.Random, cfg: dict):
             continue
         for s, e in sorted(blocks):
             if all(i in owned for i in range(s, e)):
-                candidates.append((rel, s, e))
+                if seen is None or not seen(rel, lines[s:e]):
+                    candidates.append((rel, s, e))
     if not candidates:
         return None
     return rng.choice(candidates)
