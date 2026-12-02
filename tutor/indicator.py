@@ -40,7 +40,8 @@ def test_info(project: Path, now: datetime) -> str:
     """Where today's rewrite test stands, in a few words."""
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
-    test = day.get("test") or {}
+    running = state.find_running_test(project, now)
+    test = running[2] if running else (day.get("test") or {})
     status = test.get("status")
     if status == "running":
         started = datetime.fromisoformat(test["started_at"])

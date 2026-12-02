@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 DEFAULTS = {
@@ -163,6 +163,17 @@ def load_day(project: Path, today: date) -> dict:
         if isinstance(stored, dict):
             data.update(stored)
     return data
+
+
+def find_running_test(project: Path, now: datetime):
+    """(date, day, test) of the running rewrite test: today's, or one started
+    yesterday (a test can cross midnight). None when there is none."""
+    for when in (now.date(), now.date() - timedelta(days=1)):
+        day = load_day(project, when)
+        test = day.get("test")
+        if isinstance(test, dict) and test.get("status") == "running":
+            return when, day, test
+    return None
 
 
 def save_day(project: Path, today: date, data: dict) -> None:

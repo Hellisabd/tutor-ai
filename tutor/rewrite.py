@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import random
-from datetime import datetime
-from difflib import SequenceMatcher
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from tutor import state
+from tutor import similarity, state
 from tutor.authorship import pick_block
 
 MARKER = "TUTOR: rewrite the deleted block here"
@@ -36,8 +35,16 @@ def _elapsed_min(test: dict, now: datetime) -> float:
     return (now - started).total_seconds() / 60.0
 
 
-def _clean(lines: list[str]) -> list[str]:
-    return [s for s in (l.strip() for l in lines) if s]
+def _block_today(project: Path, now: datetime, test_day, test: dict) -> None:
+    """A test started yesterday whose time ran out after midnight blocks
+    today too (one whose time ran out yesterday only blocks yesterday)."""
+    limit = state.load_config(project)["time_limit_min"]
+    end = datetime.fromisoformat(test["started_at"]) + timedelta(minutes=limit)
+    midnight = datetime.combine(now.date(), datetime.min.time())
+    if test_day != now.date() and end > midnight:
+        today = state.load_day(project, now.date())
+        today["blocked"] = True
+        state.save_day(project, now.date(), today)
 
 
 def running_info(project: Path, test: dict, now: datetime) -> str:
@@ -71,6 +78,12 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
         return "Absence declared today: no rewrite test."
     if day.get("test"):
         return "A rewrite test already exists today."
+    found = state.find_running_test(project, now)
+    if found and _elapsed_min(found[2], now) > state.load_config(project)["time_limit_min"]:
+        ai_allowed(project, now)  # close yesterday's expired test first
+        found = None
+    if found:
+        return "Yesterday's rewrite test is still running: finish it with /tutor:done."
     left = state.days_left(project, today)
     if left is not None and left < 0:
         return "Project deadline passed: no more rewrite tests."
@@ -110,11 +123,10 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
 
 
 def finish_test(project: Path, now: datetime) -> str:
-    today = now.date()
-    day = state.load_day(project, today)
-    test = day.get("test")
-    if not test or test.get("status") != "running":
+    found = state.find_running_test(project, now)
+    if not found:
         return "No rewrite test running today."
+    today, day, test = found
     cfg = state.load_config(project)
     path = Path(project) / test["file"]
     try:
@@ -126,10 +138,23 @@ def finish_test(project: Path, now: datetime) -> str:
         zone: list[str] = []
     else:
         zone = lines[prefix:len(lines) - suffix]
-    a, b = _clean(test["original"]), _clean(zone)
-    score = round(SequenceMatcher(None, a, b).ratio(), 2)
-    duration = round(_elapsed_min(test, now), 2)
-    passed = score >= cfg["pass_ratio"] and duration <= cfg["time_limit_min"]
+    marker_left = any(MARKER in line for line in zone)
+    score = 0.0 if marker_left else similarity.score(test["original"], zone, test["file"])
+    elapsed = _elapsed_min(test, now)
+    duration = round(elapsed, 2)
+    in_time = elapsed <= cfg["time_limit_min"]
+    passed = score >= cfg["pass_ratio"] and in_time
+    attempts = test.setdefault("attempts", [])
+    attempts.append({"at": now.isoformat(timespec="seconds"), "score": score})
+    if not passed and in_time:
+        state.save_day(project, today, day)
+        state.log(project, "test_attempt", score=score, duration_min=duration)
+        left = cfg["time_limit_min"] - elapsed
+        hint = (" Remove the TUTOR marker line: it is still in the file."
+                if marker_left else "")
+        return (f"Not passed yet: score {score:.2f}, {cfg['pass_ratio']:.2f} needed.{hint} "
+                f"{left:.0f} min left: keep rewriting and run /tutor:done again "
+                "as many times as you want before the time is up.")
     test["status"] = "passed" if passed else "failed"
     test["score"] = score
     test["duration_min"] = duration
@@ -137,20 +162,34 @@ def finish_test(project: Path, now: datetime) -> str:
         day["blocked"] = True
     day["test"] = test
     state.save_day(project, today, day)
+    if not passed:
+        _block_today(project, now, today, test)
     state.log(project, "test_finished", status=test["status"], score=score,
-              duration_min=duration)
+              duration_min=duration, attempts=len(attempts))
     if passed:
-        return (f"Test passed: score {score:.2f} in {duration:.1f} min. "
+        return (f"Test passed: score {score:.2f} in {duration:.1f} min "
+                f"({len(attempts)} attempt{'s' if len(attempts) > 1 else ''}). "
                 "The AI stays available.")
     return (f"Test failed: score {score:.2f} in {duration:.1f} min. "
             "The AI is blocked until midnight." + _backup_note(test))
 
 
 def declare_absent(project: Path, now: datetime) -> str:
+    found = state.find_running_test(project, now)
+    if found and _elapsed_min(found[2], now) > state.load_config(project)["time_limit_min"]:
+        ai_allowed(project, now)  # time is up: the test fails, no absence
+        return ("The test time is up: the test failed and the AI is blocked "
+                "until midnight. An absence cannot cancel it." + _backup_note(found[2]))
+    if found and found[2].get("attempts"):
+        return ("You already made attempts on the running test: it keeps running. "
+                "Finish it with /tutor:done before the time is up.")
+    if found and found[0] != now.date():
+        return ("Yesterday's rewrite test is still running: finish it with "
+                "/tutor:done before the time is up.")
     today = now.date()
     day = state.load_day(project, today)
-    day["bypass"] = True
     test = day.get("test")
+    day["bypass"] = True
     restored = False
     restore_failed = False
     if test and test.get("status") == "running":
@@ -183,16 +222,16 @@ def declare_absent(project: Path, now: datetime) -> str:
 
 
 def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, str]:
-    today = now.date()
-    day = state.load_day(project, today)
+    found = state.find_running_test(project, now)
     cfg = state.load_config(project)
-    test = day.get("test")
-    if test and test.get("status") == "running":
+    if found:
+        today, day, test = found
         limit = cfg["time_limit_min"]
         if _elapsed_min(test, now) > limit:
             test["status"] = "failed"
             day["blocked"] = True
             state.save_day(project, today, day)
+            _block_today(project, now, today, test)
             state.log(project, "test_finished", status="failed",
                       reason="timeout")
             return False, ("Time limit exceeded: test failed, the AI is "
@@ -200,6 +239,7 @@ def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, 
         return False, ("Rewrite test running: "
                        f"{running_info(project, test, now)}. Finish it (/tutor:done) "
                        "before using the AI.")
+    day = state.load_day(project, now.date())
     if day.get("blocked"):
         return False, "The AI is blocked until midnight (failed test)."
     if quota and day.get("prompts", 0) >= cfg["quota"]:

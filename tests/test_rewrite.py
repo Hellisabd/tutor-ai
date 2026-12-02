@@ -59,7 +59,9 @@ class TestRewrite(RewriteBase):
         self.assertFalse(str(backup).startswith(str(self.proj)))
         self.assertIn("".join(test["original"]), backup.read_text(encoding="utf-8"))
         msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
-        self.assertIn(str(backup), msg)  # the marker is still there: failed
+        self.assertNotIn(str(backup), msg)  # still running: no hint at the original
+        msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
+        self.assertIn(str(backup), msg)
 
     def test_timeout_message_gives_backup(self):
         self.start()
@@ -83,9 +85,48 @@ class TestRewrite(RewriteBase):
         self.assertEqual(t["duration_min"], 10.0)
         self.assertFalse(state.load_day(self.proj, T0.date())["blocked"])
 
-    def test_marker_left_fails(self):
+    def test_marker_left_can_retry_until_time_is_up(self):
         self.start()
-        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        self.assertIn("Not passed yet", msg)
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "running")
+        self.assertFalse(day["blocked"])
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=8))
+        self.file.write_bytes(self.original)
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=12))
+        t = state.load_day(self.proj, T0.date())["test"]
+        self.assertEqual(t["status"], "passed")
+        self.assertEqual(len(t["attempts"]), 3)
+
+    def test_marker_hint_and_absence_refused_after_attempt(self):
+        self.start()
+        msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=2))
+        self.assertIn("marker", msg)
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=3))
+        self.assertIn("attempts", msg)
+        self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "running")
+
+    def test_test_crossing_midnight(self):
+        late = T0.replace(hour=23, minute=50)
+        rewrite.start_test(self.proj, late, random.Random(1))
+        after = late + timedelta(minutes=20)
+        self.assertFalse(rewrite.ai_allowed(self.proj, after)[0])
+        self.file.write_bytes(self.original)
+        msg = rewrite.finish_test(self.proj, after)
+        self.assertIn("passed", msg)
+        self.assertTrue(rewrite.ai_allowed(self.proj, after)[0])
+
+    def test_failure_after_midnight_blocks_new_day(self):
+        late = T0.replace(hour=23, minute=50)
+        rewrite.start_test(self.proj, late, random.Random(1))
+        after = late + timedelta(minutes=45)
+        self.assertFalse(rewrite.ai_allowed(self.proj, after)[0])
+        self.assertTrue(state.load_day(self.proj, after.date())["blocked"])
+
+    def test_marker_left_fails_when_time_is_up(self):
+        self.start()
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
         day = state.load_day(self.proj, T0.date())
         self.assertEqual(day["test"]["status"], "failed")
         self.assertTrue(day["blocked"])
@@ -206,11 +247,27 @@ class TestRewriteFixes(RewriteBase):
 
     def test_absent_after_failed_test_keeps_block(self):
         self.start()
-        rewrite.finish_test(self.proj, T0 + timedelta(minutes=1))
-        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=2))
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=31))
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=32))
         self.assertIn("failure", msg)
         self.assertIn("blocked", msg)
-        self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=3))[0])
+        self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=33))[0])
+
+    def test_absence_after_time_is_up_fails_the_test(self):
+        self.start()
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=45))
+        self.assertIn("failed", msg)
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "failed")
+        self.assertTrue(day["blocked"])
+
+    def test_yesterday_afternoon_timeout_does_not_block_today(self):
+        self.start()  # T0, time limit 30 min, never finished
+        tomorrow = T0 + timedelta(days=1)
+        msg = rewrite.start_test(self.proj, tomorrow, random.Random(1))
+        self.assertNotIn("still running", msg)
+        self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "failed")
+        self.assertFalse(state.load_day(self.proj, tomorrow.date())["blocked"])
 
     def test_pick_skips_non_utf8(self):
         (self.proj / "b.c").write_bytes(
