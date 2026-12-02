@@ -128,6 +128,32 @@ class TestReviewFixes(unittest.TestCase):
         self.assertTrue(authorship._excluded(".venv/bin/activate.py"))
 
 
+class TestFullReviewFixes(unittest.TestCase):
+    def test_heredoc_opened_on_continued_line(self):
+        lines = (["FROM x\n", "RUN set -e; \\\n", "  cat <<EOF > /f\n"]
+                 + [f"{c}\n" for c in "abcdef"] + ["EOF\n", "RUN z\n"])
+        for start, end in find_blocks("Dockerfile", lines, 5, 15):
+            self.assertNotIn(start, range(2, 10))
+            self.assertNotIn(end, range(2, 10))
+
+    def test_shift_and_here_string_are_not_heredocs(self):
+        lines = ["FROM x\n", "RUN echo $((1<<SHIFT))\n", "RUN cat <<<word\n"] + [
+            f"RUN {c}\n" for c in "abcde"]
+        self.assertIn((3, 8), find_blocks("Dockerfile", lines, 5, 15))
+
+    def test_tutorignore_double_star_and_single_star(self):
+        self.assertTrue(techs.ignored("utils.c", ["**/utils.c"]))
+        self.assertTrue(techs.ignored("a/b/utils.c", ["**/utils.c"]))
+        self.assertTrue(techs.ignored("src/a.c", ["src/*.c"]))
+        self.assertFalse(techs.ignored("src/sub/a.c", ["src/*.c"]))
+        self.assertTrue(techs.ignored("src/sub/a.c", ["src/**/*.c"]))
+
+    def test_sanitize_techs(self):
+        self.assertIsNone(techs.sanitize("C++"))
+        self.assertEqual(techs.sanitize(["C++", "Cobol"]), ["C++"])
+        self.assertIsNone(techs.sanitize([]))
+
+
 class TestPick(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -169,6 +195,20 @@ class TestPick(unittest.TestCase):
         (self.p / ".tutorignore").write_text("given/\n")
         self.assertEqual(self.picks(cfg), {"mine.py"})
         self.assertEqual(self.picks(dict(cfg, techs=["Docker"])), {"Dockerfile"})
+
+    def test_no_commit_yet_counts_as_owned(self):
+        (self.p / "mine.py").write_text(PY)
+        git(self.p, "add", "-A")
+        self.assertEqual(self.picks(load_config()), {"mine.py"})
+
+    def test_untracked_unknown_and_symlinks_skipped(self):
+        (self.p / "main.c.orig").write_text(PY)
+        (self.p / "notes~").write_text(PY)
+        outside = Path(self._tmp.name).parent / f"{Path(self._tmp.name).name}-outside.py"
+        outside.write_text(PY)
+        self.addCleanup(outside.unlink)
+        (self.p / "link.py").symlink_to(outside)
+        self.assertEqual(self.picks(load_config()), set())
 
     def test_gitignored_untracked_never_picked(self):
         (self.p / ".gitignore").write_text("build/\n")

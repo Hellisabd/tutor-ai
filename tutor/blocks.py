@@ -89,7 +89,19 @@ def _paragraph_blocks(lines: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-_HEREDOC = re.compile(r"<<(-?)['\"]?([A-Za-z_][A-Za-z0-9_]*)")
+# `<<WORD` / `<<-WORD` / `<<'WORD'`, not `<<<` (here-string); an arithmetic shift
+# such as $((1<<N)) is ruled out because no line closes it (see _heredoc_end)
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _heredoc_end(lines: list[str], text: str, after: int) -> int | None:
+    """Index just past the line that closes a heredoc opened in `text`, or None."""
+    for match in _HEREDOC.finditer(text):
+        word = match.group(2)
+        for k in range(after, len(lines)):
+            if lines[k].strip() == word:
+                return k + 1
+    return None
 
 
 def is_dockerfile(filename: str) -> bool:
@@ -120,18 +132,17 @@ def _dockerfile_blocks(lines: list[str], min_lines: int,
             continue
         text = lines[i].strip()
         start = i
-        heredoc = _HEREDOC.search(text)
         # a continued line goes on through comments and blank lines (Dockerfile syntax)
         while lines[i].rstrip().endswith("\\") and i + 1 < n:
             i += 1
             while i + 1 < n and skippable(i):
                 i += 1
         i += 1
-        if heredoc:  # RUN <<EOF ... EOF: the body belongs to the instruction
-            word = heredoc.group(2)
-            while i < n and lines[i].strip() != word:
-                i += 1
-            i = min(i + 1, n)
+        # RUN <<EOF ... EOF, possibly opened on a continued line: the body belongs
+        # to the instruction
+        end = _heredoc_end(lines, " ".join(l.strip() for l in lines[start:i]), i)
+        if end is not None:
+            i = end
         if text.upper().startswith("FROM ") or text.upper() == "FROM":
             stages.append([])
         elif stages:

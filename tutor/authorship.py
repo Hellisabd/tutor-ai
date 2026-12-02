@@ -51,6 +51,12 @@ def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
     except (OSError, ValueError):
         return set()
     if r.returncode != 0:
+        if not has_commits(project):  # no commit yet: every line is uncommitted work
+            try:
+                text = (Path(project) / relpath).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                return set()
+            return set(range(len(text.splitlines())))
         return set()
     want = email.strip().lower()
     owned: set[int] = set()
@@ -87,6 +93,24 @@ def _excluded(relpath: str) -> bool:
     return any(fnmatch.fnmatch(name, pat) for pat in EXCLUDED_PATTERNS)
 
 
+def has_commits(project: Path) -> bool:
+    try:
+        return _git(project, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
+    except (OSError, ValueError):
+        return False
+
+
+def _inside(project: Path, rel: str) -> bool:
+    """False for a symlink or a path that leads outside the project."""
+    path = Path(project) / rel
+    try:
+        if path.is_symlink():
+            return False
+        return path.resolve().is_relative_to(Path(project).resolve())
+    except OSError:
+        return False
+
+
 def list_files(project: Path) -> tuple[list[str], set[str]]:
     """(tracked + untracked files not ignored by git, the untracked ones)."""
     tracked = _git(project, "ls-files", "-z")
@@ -98,13 +122,18 @@ def list_files(project: Path) -> tuple[list[str], set[str]]:
     return sorted(files), untracked
 
 
-def candidate_files(project: Path, cfg: dict) -> list[str]:
-    """Files the daily test may pick from (chosen technologies, .tutorignore)."""
-    files, _ = list_files(project)
+def candidate_files(project: Path, cfg: dict,
+                    listing: tuple[list[str], set[str]] | None = None) -> list[str]:
+    """Files the daily test may pick from: chosen technologies, minus
+    .tutorignore; an untracked file must be of a known technology (no editor
+    backups or leftovers); never a symlink or a path outside the project."""
+    files, untracked = listing if listing is not None else list_files(project)
     patterns = techs.load_ignore(project)
-    chosen = cfg.get("techs") or None
+    chosen = techs.sanitize(cfg.get("techs"))
     return [f for f in files
-            if not _excluded(f) and techs.allowed(f, chosen, patterns)]
+            if not _excluded(f) and techs.allowed(f, chosen, patterns)
+            and (f not in untracked or techs.tech_of(f))
+            and _inside(project, f)]
 
 
 def pick_block(project: Path, rng: random.Random, cfg: dict):
@@ -113,10 +142,11 @@ def pick_block(project: Path, rng: random.Random, cfg: dict):
     email = user_email(project)
     if not email:
         return None
-    _, untracked = list_files(project)
+    listing = list_files(project)
+    untracked = listing[1]
     min_l, max_l = cfg.get("min_lines", 5), cfg.get("max_lines", 15)
     candidates: list[tuple[str, int, int]] = []
-    for rel in candidate_files(project, cfg):
+    for rel in candidate_files(project, cfg, listing):
         try:
             data = (Path(project) / rel).read_bytes()
         except OSError:

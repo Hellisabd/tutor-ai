@@ -196,7 +196,7 @@ def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
             state.log(project, "test_finished", status="failed",
                       reason="timeout")
             return False, ("Time limit exceeded: test failed, the AI is "
-                           "blocked until midnight.")
+                           "blocked until midnight." + _backup_note(test))
         return False, ("Rewrite test running: "
                        f"{running_info(project, test, now)}. Finish it (/tutor:done) "
                        "before using the AI.")

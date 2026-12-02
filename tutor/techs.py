@@ -6,6 +6,7 @@ The daily test only picks blocks in the technologies the student chose
 from __future__ import annotations
 
 import fnmatch
+import re
 from pathlib import Path
 
 from tutor.blocks import is_dockerfile
@@ -79,19 +80,51 @@ def load_ignore(project: Path) -> list[str]:
     return patterns
 
 
+def _regex(pattern: str) -> "re.Pattern[str]":
+    """gitignore-like glob: `*` and `?` stop at `/`, `**` crosses folders,
+    a leading `**/` also matches at the root."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out += "(?:.*/)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif pattern[i] == "*":
+            out += "[^/]*"
+            i += 1
+        elif pattern[i] == "?":
+            out += "[^/]"
+            i += 1
+        else:
+            out += re.escape(pattern[i])
+            i += 1
+    return re.compile(out + r"\Z")
+
+
 def _match(relpath: str, pattern: str) -> bool:
     parts = relpath.split("/")
     dirs = ["/".join(parts[:k]) for k in range(1, len(parts))]
     dir_only = pattern.endswith("/")
     pat = pattern.strip("/")
     anchored = pattern.startswith("/") or "/" in pat
+    rx = _regex(pat)
     if anchored:
-        if any(fnmatch.fnmatchcase(d, pat) for d in dirs):
+        if any(rx.match(d) for d in dirs):
             return True
-        return not dir_only and fnmatch.fnmatchcase(relpath, pat)
-    if any(fnmatch.fnmatchcase(p, pat) for p in parts[:-1]):
+        return not dir_only and bool(rx.match(relpath))
+    if any(rx.match(p) for p in parts[:-1]):
         return True
-    return not dir_only and fnmatch.fnmatchcase(parts[-1], pat)
+    return not dir_only and bool(rx.match(parts[-1]))
+
+
+def sanitize(value) -> list[str] | None:
+    """The `techs` setting as a list of known names, or None (all)."""
+    if not isinstance(value, list):
+        return None
+    names = [v for v in value if isinstance(v, str) and v in TECHS]
+    return names or None
 
 
 def ignored(relpath: str, patterns: list[str]) -> bool:

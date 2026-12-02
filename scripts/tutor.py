@@ -53,7 +53,7 @@ def _describe(project: Path, today) -> list[str]:
         deadline = f"{cfg['deadline']} (passed: no more tests)"
     else:
         deadline = f"{cfg['deadline']} (D-{left})"
-    chosen = cfg.get("techs")
+    chosen = techs.sanitize(cfg.get("techs"))
     patterns = techs.load_ignore(project)
     return [f"Deadline: {deadline}",
             "Technologies tested: " + (", ".join(chosen) if chosen
@@ -190,7 +190,7 @@ def _cmd_techs(project: Path) -> int:
     else:
         print("Technologies found (files): "
               + ", ".join(f"{t} ({n})" for t, n in found.items()) + ".")
-    chosen = state.load_config(project).get("techs")
+    chosen = techs.sanitize(state.load_config(project).get("techs"))
     print("Chosen for the daily test: " + (", ".join(chosen) if chosen else "none yet (all)") + ".")
     print("Known names: " + ", ".join(techs.TECHS) + ".")
     return 0
