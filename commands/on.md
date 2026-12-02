@@ -35,6 +35,9 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
      technologies found above, most files first (4 options max; the user can type others,
      using the known names listed above). Explain that the test will only touch files of
      these technologies, and that they can change it later with /tutor:config.
+   - Before this question, tell them in one sentence: if the subject comes with files
+     (code given by the school, a template), they should add them to the repository now, so
+     that they can be excluded from the test.
    - Whether some files of the project were given to them (by the school, a template):
      "Yes" or "No". If yes, tell them to list those files or folders themselves in a
      `.tutorignore` file at the root of the project (same syntax as .gitignore, for example

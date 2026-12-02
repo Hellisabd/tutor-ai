@@ -105,6 +105,10 @@ def _cmd_on(project: Path) -> int:
     state.ensure_gitignored(project, state.MARKER)
     state.ensure_gitignored(project, context.FILENAME)
     print("tutor-ai enabled for this project. Run /tutor:status to see your quota.")
+    if not (project / techs.IGNORE_FILE).exists():
+        print(f"Files given with the subject? Add them to the repository and list them in "
+              f"{techs.IGNORE_FILE} (same syntax as .gitignore): the daily test never "
+              "touches them.")
     if context.check(project)["status"] in ("missing", "empty"):
         print(f"No project context yet ({context.FILENAME}): /tutor:context builds it "
               "with the tutor (a few questions to understand what the project asks).")

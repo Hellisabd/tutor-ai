@@ -163,6 +163,7 @@ class TestTechsCli(unittest.TestCase):
             r = run("on", "--deadline", future, "--techs", "docker")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("Technologies tested: Docker", r.stdout)
+            self.assertIn("Files given with the subject?", r.stdout)
             r = run("config", "--techs", "Cobol")
             self.assertEqual(r.returncode, 1)
             self.assertIn("techs", r.stdout)

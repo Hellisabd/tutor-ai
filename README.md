@@ -92,7 +92,7 @@ Which code can be picked:
 
 - **Your lines**: lines `git blame` attributes to your `git config user.email`, plus lines not committed yet and files not tracked yet (written in your working copy). Files ignored by `.gitignore` are never picked.
 - **Chosen technologies only**: at the first `/tutor:on` (or with `/tutor:config`), you choose which technologies the test may touch among those found in the project (Docker, Shell, Makefile, C, C++, Python, Java, JavaScript, TypeScript, Go, Rust, C#, PHP, Kotlin, Swift, YAML). `tutor.py techs` lists what the project contains. Projects set up before 0.3.3 test every technology until you choose.
-- **Minus `.tutorignore`**: a file at the root of the project, same syntax as `.gitignore` (`src/provided/`, `*.java`, `lib/utils.py`; `!` is not supported). Put the files you were given there: they are never touched. You write it yourself.
+- **Minus `.tutorignore`**: a file at the root of the project, same syntax as `.gitignore` (`src/provided/`, `*.java`, `lib/utils.py`; `!` is not supported). Put the files you were given there: they are never touched. You write it yourself. If the subject comes with files, add them to the repository first, at setup, so that they are listed from the start.
 - **Logical blocks**: a function or loop body (braces), an indented block (Python, YAML), a paragraph (shell, Makefile), or for a Dockerfile a run of whole instructions inside a stage, blank lines and comments not counted, a multi-line instruction never cut.
 
 - Pass: at least 80% similarity with the original, within 30 minutes.
