@@ -242,7 +242,8 @@ class TestHooksFixes(HooksBase):
 class TestQuotaCounting(HooksBase):
     def test_plugin_commands_with_options_not_counted(self):
         self.activate()
-        for prompt in ("/tutor:statusline --remove", "/tutor:status", " /tutor:context "):
+        for prompt in ("/tutor:statusline --remove", "/tutor:status", " /tutor:context ",
+                       "/tutor:update"):
             out, _, _ = hooks.on_prompt(dict(self.data, prompt=prompt), MORNING)
             self.assertIsNone(out, prompt)
         self.assertEqual(self.day(MORNING)["prompts"], 0)

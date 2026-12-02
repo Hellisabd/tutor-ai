@@ -115,6 +115,35 @@ def _cmd_on(project: Path) -> int:
     return 0
 
 
+UPDATE_STEPS = (["claude", "plugin", "marketplace", "update", "tutor-ai"],
+                ["claude", "plugin", "update", "tutor@tutor-ai"])
+
+
+def _cmd_update() -> int:
+    """Update the marketplace then the plugin with the Claude Code CLI. The new
+    version loads after /reload-plugins (a plugin cannot reload itself)."""
+    import shutil
+    import subprocess
+    if not shutil.which("claude"):
+        print("tutor-ai: the `claude` command was not found; update with /plugin "
+              "(Marketplaces tab, tutor-ai, Update).")
+        return 0
+    for cmd in UPDATE_STEPS:
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"tutor-ai: `{' '.join(cmd)}` failed: {exc}")
+            return 0
+        out = (r.stdout + r.stderr).strip()
+        print(f"$ {' '.join(cmd)}\n{out or '(no output)'}")
+        if r.returncode != 0:
+            print(f"tutor-ai: update failed (exit code {r.returncode}).")
+            return 0
+    print("Type /reload-plugins to load the new version (or open a new session).")
+    return 0
+
+
 def _cmd_off(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     marker = project / state.MARKER
@@ -217,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
                                             "techs", "test", "done", "absent", "status",
-                                            "hook"])
+                                            "update", "hook"])
     parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -254,6 +283,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_on(project)
     if args.command == "off":
         return _cmd_off(project)
+    if args.command == "update":
+        return _cmd_update()
     if args.command == "status":
         return _cmd_status(project)
     if args.command == "techs":

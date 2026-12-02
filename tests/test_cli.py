@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import subprocess
@@ -107,7 +108,7 @@ class TestCli(unittest.TestCase):
         files = sorted((ROOT / "commands").glob("*.md"))
         self.assertEqual([f.stem for f in files],
                          ["absent", "config", "context", "done", "off", "on", "status",
-                          "statusline", "test"])
+                          "statusline", "test", "update"])
         for f in files:
             text = f.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("---\n"), f)
@@ -166,6 +167,34 @@ class TestSetup(TestCli):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("Prompts per day: 3", r.stdout)
         self.assertIn(FUTURE, r.stdout)
+
+
+
+class TestUpdate(unittest.TestCase):
+    def test_update_runs_marketplace_then_plugin(self):
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("tutor_cli", ROOT / "scripts" / "tutor.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return mock.Mock(returncode=0, stdout="ok", stderr="")
+        buf = io.StringIO()
+        with mock.patch("shutil.which", return_value="/bin/claude"), \
+                mock.patch("subprocess.run", side_effect=fake_run), \
+                mock.patch("sys.stdout", buf):
+            self.assertEqual(cli._cmd_update(), 0)
+        self.assertEqual(calls, list(cli.UPDATE_STEPS))
+        self.assertIn("/reload-plugins", buf.getvalue())
+        calls.clear()
+        buf = io.StringIO()
+        with mock.patch("shutil.which", return_value=None), mock.patch("sys.stdout", buf):
+            cli._cmd_update()
+        self.assertEqual(calls, [])
+        self.assertIn("/plugin", buf.getvalue())
 
 
 if __name__ == "__main__":
