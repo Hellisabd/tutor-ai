@@ -101,6 +101,13 @@ def save_project_config(project: Path, settings: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
+def reset_project_config(project: Path) -> None:
+    """Forget the project settings, so that /tutor:on sets it up again."""
+    path = _project_dir(project) / "project.json"
+    if path.exists():
+        path.unlink()
+
+
 def days_left(project: Path, today: date) -> int | None:
     """Days left before the deadline (0 on the day, negative after); None without one."""
     deadline = load_config(project).get("deadline")

@@ -50,6 +50,7 @@ The **first** time the context is built, your replies are **not counted** in the
 | `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
 | `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
 | `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule, technologies tested) |
+| `/tutor:restart` | Resets the project settings and context (`TUTOR.md` is saved in `~/.tutor/<id>/backups/`), then `/tutor:on` sets the project up again. The journal, today's quota and test are kept; refused while a test is running |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
 | `/tutor:done` | Finishes the running test and scores it |
@@ -129,7 +130,7 @@ The plugin works on the honor system: a `git checkout` of the deleted block, cha
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `restart`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

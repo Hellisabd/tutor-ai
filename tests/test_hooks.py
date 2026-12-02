@@ -321,5 +321,45 @@ class TestQuotaCounting(HooksBase):
         self.assertIsNotNone(state.load_exchange(self.proj))
 
 
+class TestRestart(HooksBase):
+    def run_cli(self, *args):
+        import sys
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "tutor.py"), *args,
+                               "--project", str(self.proj)],
+                              capture_output=True, text=True, env=dict(os.environ))
+
+    def test_restart_resets_settings_and_saves_context(self):
+        self.activate()
+        state.save_project_config(self.proj, {"deadline": "2099-01-01", "quota": 5})
+        (self.proj / "TUTOR.md").write_text("## Subject\nmine\n", encoding="utf-8")
+        state.log(self.proj, "prompt")
+        r = self.run_cli("restart")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(state.is_configured(self.proj))
+        self.assertFalse((self.proj / "TUTOR.md").exists())
+        backups = list((state.home() / state.project_id(self.proj) / "backups").glob("TUTOR-*.md"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn("mine", backups[0].read_text(encoding="utf-8"))
+        journal = (state.home() / state.project_id(self.proj) / "journal.jsonl").read_text()
+        self.assertIn('"restart"', journal)
+        self.assertIn("/tutor:on", r.stdout)
+
+    def test_restart_refused_during_test(self):
+        self.activate()
+        now = datetime.now()
+        day = state.load_day(self.proj, now.date())
+        day["test"] = {"status": "running"}
+        state.save_day(self.proj, now.date(), day)
+        state.save_project_config(self.proj, {"deadline": "2099-01-01"})
+        r = self.run_cli("restart")
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(state.is_configured(self.proj))
+
+    def test_restart_command_not_counted(self):
+        self.activate()
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tutor:restart"), MORNING)
+        self.assertIsNone(out)
+
+
 if __name__ == "__main__":
     unittest.main()

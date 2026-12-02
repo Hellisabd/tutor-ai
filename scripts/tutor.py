@@ -115,6 +115,32 @@ def _cmd_on(project: Path) -> int:
     return 0
 
 
+def _cmd_restart(project: Path) -> int:
+    """Forget the settings and the project context, keep the journal and today."""
+    now = datetime.now()
+    test = state.load_day(project, now.date()).get("test") or {}
+    if test.get("status") == "running":
+        print("tutor-ai: a rewrite test is running; finish it (/tutor:done) "
+              "before restarting.")
+        return 1
+    saved = None
+    ctx = project / context.FILENAME
+    if ctx.exists():
+        backups = state.home() / state.project_id(project) / "backups"
+        backups.mkdir(parents=True, exist_ok=True)
+        saved = backups / f"TUTOR-{now.strftime('%Y-%m-%d-%H%M%S')}.md"
+        saved.write_bytes(ctx.read_bytes())
+        ctx.unlink()
+    state.reset_project_config(project)
+    state.log(project, "restart", context_backup=str(saved) if saved else None)
+    print("tutor-ai: settings and project context reset. Today's quota, test and "
+          "the journal are kept.")
+    if saved:
+        print(f"Previous {context.FILENAME} saved in {saved}.")
+    print("Run /tutor:on to set up the project again.")
+    return 0
+
+
 def _cmd_off(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     marker = project / state.MARKER
@@ -217,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
                                             "techs", "test", "done", "absent", "status",
-                                            "hook"])
+                                            "restart", "hook"])
     parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -254,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_on(project)
     if args.command == "off":
         return _cmd_off(project)
+    if args.command == "restart":
+        return _cmd_restart(project)
     if args.command == "status":
         return _cmd_status(project)
     if args.command == "techs":
