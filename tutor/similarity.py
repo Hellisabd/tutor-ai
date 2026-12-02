@@ -3,9 +3,11 @@
 The score is the best of three comparisons, so that a rewrite is not failed
 for its form when it does the same thing:
 - line by line (the original method, blank lines and indentation ignored);
-- token by token, comments, spacing and line breaks ignored, quotes unified;
-- the same, with names (variables, functions) replaced by their order of
-  first appearance, so that consistent renaming does not count.
+- token by token, comments, spacing and line breaks ignored (quotes unified
+  where '...' and "..." mean the same);
+- the same, with local names replaced by their order of first appearance, so
+  that a consistent renaming does not count (not for shell, Makefile, Docker
+  and YAML, where names are mostly commands).
 """
 from __future__ import annotations
 
@@ -14,11 +16,15 @@ from difflib import SequenceMatcher
 
 from tutor.techs import tech_of
 
-_HASH_COMMENTS = {"Python", "Shell", "Makefile", "Docker", "YAML"}
+_HASH_COMMENTS = {"Python", "Shell", "Makefile", "Docker", "YAML", "PHP"}
 _SLASH_COMMENTS = {"C", "C++", "Java", "JavaScript", "TypeScript", "Go", "Rust",
                    "C#", "PHP", "Kotlin", "Swift"}
-_TOKEN = re.compile(
-    r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d+(?:\.\d+)?|\S')
+# Languages where '...' and "..." mean the same thing.
+_SAME_QUOTES = {"Python", "JavaScript", "TypeScript", "YAML"}
+# Languages whose names are commands or keywords more than variables: no renaming.
+_NO_RENAME = {"Shell", "Makefile", "Docker", "YAML"}
+_STRING = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+_OTHER = r"->|[A-Za-z_]\w*|\d+(?:\.\d+)?|\S"
 _NAME = re.compile(r"[A-Za-z_]\w*\Z")
 # Words kept as they are when names are replaced: renaming them changes the code.
 _KEYWORDS = set("""
@@ -28,38 +34,50 @@ static void int char float double long short unsigned signed bool auto
 try except catch finally throw throws raise with as in is not and or new
 delete import from include public private protected virtual override this
 self super true false True False None null nullptr NULL nil yield await
-async match then fi done esac echo export local
-FROM RUN COPY ADD CMD ENTRYPOINT ENV ARG EXPOSE WORKDIR USER VOLUME LABEL
-HEALTHCHECK SHELL ONBUILD STOPSIGNAL
+async match then fi done esac echo export local pass del assert global
+nonlocal go defer range chan select type map interface package mut loop
+impl pub use ref trait where final extends implements instanceof val fun
+typeof of sizeof until print len
 """.split())
 
 
-def _strip_comments(text: str, tech: str | None) -> str:
+def _token_re(tech: str | None) -> "re.Pattern[str]":
+    comments = []
     if tech in _SLASH_COMMENTS:
-        text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-        text = re.sub(r"//[^\n]*", " ", text)
-    if tech in _HASH_COMMENTS or tech == "PHP":
-        text = re.sub(r"(?m)(^|\s)#[^\n]*", r"\1", text)
-    return text
+        comments += [r"/\*.*?\*/", r"//[^\n]*"]
+    if tech in _HASH_COMMENTS:
+        comments.append(r"#[^\n]*")
+    comment = "|".join(comments) or r"(?!x)x"
+    return re.compile(rf"(?P<s>{_STRING})|(?P<c>{comment})|(?P<o>{_OTHER})", re.S)
 
 
 def tokens(lines: list[str], relpath: str = "") -> list[str]:
+    """Tokens of the code: strings matched before comments, so that `//` or `#`
+    inside a string is kept; comments and spacing dropped."""
+    tech = tech_of(relpath) if relpath else None
     text = re.sub(r"\\\r?\n", " ", "".join(lines))  # line continuations
-    text = _strip_comments(text, tech_of(relpath) if relpath else None)
     out = []
-    for tok in _TOKEN.findall(text):
-        if tok[0] == "'" and len(tok) > 1:
+    for m in _token_re(tech).finditer(text):
+        if m.group("c") is not None:
+            continue
+        tok = m.group(0)
+        if m.group("s") is not None and tok[0] == "'" and tech in _SAME_QUOTES:
             tok = '"' + tok[1:-1] + '"'
         out.append(tok)
     return out
 
 
 def renamed(toks: list[str]) -> list[str]:
-    """Names replaced by their order of first appearance (keywords kept)."""
+    """Local names replaced by their order of first appearance. Kept as they
+    are: keywords, attributes (after `.` or `->`) and called names (before
+    `(`), since changing those changes what the code does."""
     seen: dict[str, str] = {}
     out = []
-    for tok in toks:
-        if _NAME.match(tok) and tok not in _KEYWORDS:
+    for i, tok in enumerate(toks):
+        prev = toks[i - 1] if i else ""
+        nxt = toks[i + 1] if i + 1 < len(toks) else ""
+        if (_NAME.match(tok) and tok not in _KEYWORDS and prev not in (".", "->")
+                and nxt != "("):
             tok = seen.setdefault(tok, f"_n{len(seen)}")
         out.append(tok)
     return out
@@ -77,5 +95,7 @@ def score(original: list[str], rewrite: list[str], relpath: str = "") -> float:
     if not lines_b:
         return 0.0
     tok_a, tok_b = tokens(original, relpath), tokens(rewrite, relpath)
-    return round(max(_ratio(lines_a, lines_b), _ratio(tok_a, tok_b),
-                     _ratio(renamed(tok_a), renamed(tok_b))), 2)
+    best = max(_ratio(lines_a, lines_b), _ratio(tok_a, tok_b))
+    if (tech_of(relpath) if relpath else None) not in _NO_RENAME:
+        best = max(best, _ratio(renamed(tok_a), renamed(tok_b)))
+    return round(best, 2)

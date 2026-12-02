@@ -24,10 +24,30 @@ class TestSimilarity(unittest.TestCase):
         rw = [l.replace("total", "acc").replace("item", "it") for l in ORIG]
         self.assertEqual(similarity.score(ORIG, rw, "a.py"), 1.0)
 
-    def test_quotes_unified(self):
-        a = ['echo "hello"\n']
-        b = ["echo 'hello'\n"]
-        self.assertEqual(similarity.score(a, b, "run.sh"), 1.0)
+    def test_quotes_unified_only_where_equivalent(self):
+        self.assertEqual(similarity.score(['x = "hi"\n'], ["x = 'hi'\n"], "a.py"), 1.0)
+        a, b = ['echo "$USER"\n'], ["echo '$USER'\n"]
+        self.assertLess(similarity.score(a, b, "run.sh"), 0.8)
+
+    def test_attributes_and_calls_not_renamed(self):
+        a = ["total += item.price * item.qty\n"]
+        b = ["total += item.qty * item.price\n"]
+        self.assertLess(similarity.score(a, b, "a.py"), 1.0)
+        r = lambda x, f: similarity.renamed(similarity.tokens(x, f))
+        self.assertNotEqual(r(a, "a.py"), r(b, "a.py"))
+        self.assertNotEqual(r(["p = malloc(n);\n"], "a.c"), r(["p = free(n);\n"], "a.c"))
+
+    def test_shell_and_docker_not_renamed(self):
+        a = ["RUN apt-get install -y nginx\n"]
+        b = ["RUN yum install -y httpd\n"]
+        self.assertLess(similarity.score(a, b, "Dockerfile"), 0.8)
+
+    def test_comment_markers_inside_strings_kept(self):
+        a = ['fetch("http://api/x").then(handle);\n']
+        b = ['fetch("http://api/x").catch(oops);\n']
+        self.assertIn("handle", similarity.tokens(a, "a.js"))
+        self.assertLess(similarity.score(a, b, "a.js"), 1.0)
+        self.assertIn('"a #b"', similarity.tokens(['print("a #b", x)\n'], "a.py"))
 
     def test_c_comments(self):
         a = ["int x = 1;\n", "x++;\n"]
