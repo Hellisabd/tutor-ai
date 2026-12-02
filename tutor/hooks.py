@@ -20,7 +20,7 @@ _BASH_WRITE = re.compile(
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
 _PLUGIN_CMD = re.compile(
-    r"/tutor:(?:(?:on|off|config|context|test|done|absent|status|update)"
+    r"/tutor:(?:(?:on|off|config|context|test|done|check|absent|status|update)"
     r"|statusline(?:\s+--remove)?)\s*")
 _SLASH_CMD = re.compile(r"/[\w:.-]+(?:\s|$)")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")

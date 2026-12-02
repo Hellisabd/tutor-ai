@@ -165,13 +165,14 @@ def load_day(project: Path, today: date) -> dict:
     return data
 
 
-def find_running_test(project: Path, now: datetime):
-    """(date, day, test) of the running rewrite test: today's, or one started
-    yesterday (a test can cross midnight). None when there is none."""
+def find_running_test(project: Path, now: datetime, status: str = "running"):
+    """(date, day, test) of the rewrite test in this status (running, or
+    review: waiting for Claude's verdict): today's, or one started yesterday
+    (a test can cross midnight). None when there is none."""
     for when in (now.date(), now.date() - timedelta(days=1)):
         day = load_day(project, when)
         test = day.get("test")
-        if isinstance(test, dict) and test.get("status") == "running":
+        if isinstance(test, dict) and test.get("status") == status:
             return when, day, test
     return None
 

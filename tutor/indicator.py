@@ -41,7 +41,8 @@ def test_info(project: Path, now: datetime) -> str:
     """Where today's rewrite test stands, in a few words."""
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
-    running = state.find_running_test(project, now)
+    running = (state.find_running_test(project, now)
+               or state.find_running_test(project, now, "review"))
     test = running[2] if running else (day.get("test") or {})
     status = test.get("status")
     if status == "running":
@@ -50,6 +51,8 @@ def test_info(project: Path, now: datetime) -> str:
         if left <= 0:
             return "test time is up: run /tutor:done"
         return f"test running: {_clock(left)} left"
+    if status == "review":
+        return "test under review by Claude (/tutor:check)"
     if status == "failed":
         return "test failed: AI blocked until midnight"
     if status == "passed":

@@ -159,22 +159,94 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
             f"Rewrite it within {cfg['time_limit_min']} minutes, then run /tutor:done.")
 
 
+def _zone(project: Path, test: dict) -> list[str]:
+    """The lines the student wrote in place of the deleted block."""
+    try:
+        lines = _read_lines(Path(project) / test["file"])
+    except (OSError, UnicodeDecodeError):
+        return []
+    prefix, suffix = test["prefix_len"], test["suffix_len"]
+    if len(lines) < prefix + suffix:
+        return []
+    return lines[prefix:len(lines) - suffix]
+
+
+REVIEW_LIMIT_MIN = 15  # time Claude has to give its verdict
+
+
+def request_check(project: Path, now: datetime) -> str:
+    """End the test and hand both blocks to Claude, which judges whether the
+    rewrite does the same thing as the original (/tutor:check). Only once,
+    and it ends the retries: the original is shown."""
+    if state.find_running_test(project, now, "review"):
+        return _review_text(state.find_running_test(project, now, "review")[2],
+                            state.load_config(project))
+    found = state.find_running_test(project, now)
+    if not found:
+        return "No rewrite test running."
+    today, day, test = found
+    cfg = state.load_config(project)
+    if _elapsed_min(test, now) > cfg["time_limit_min"]:
+        return ai_allowed(project, now)[1]
+    zone = _zone(project, test)
+    if not similarity.tokens(zone, test["file"]) or any(MARKER in l for l in zone):
+        return ("Nothing to check yet: rewrite the block (and remove the TUTOR "
+                "marker line) first.")
+    score = similarity.score(test["original"], zone, test["file"])
+    if score >= cfg["pass_ratio"]:
+        return finish_test(project, now)
+    test.update(status="review", review_at=now.isoformat(timespec="seconds"),
+                rewrite=zone, score=score,
+                duration_min=round(_elapsed_min(test, now), 2))
+    day["test"] = test
+    state.save_day(project, today, day)
+    state.log(project, "test_review", score=score)
+    return _review_text(test, cfg)
+
+
+def _review_text(test: dict, cfg: dict) -> str:
+    numbered = lambda block: "".join(f"{i + 1:3} | {l}" for i, l in enumerate(block)) or "(empty)\n"
+    return (
+        "BEHAVIOUR CHECK (the test is over, no more retries)\n"
+        f"File: {test['file']}. Similarity score: {test.get('score', 0):.2f} "
+        f"({cfg['pass_ratio']:.2f} needed).\n\n"
+        "ORIGINAL BLOCK:\n" + numbered(test["original"]) + "\n"
+        "STUDENT'S REWRITE:\n" + numbered(test.get("rewrite", [])))
+
+
+def give_verdict(project: Path, now: datetime, verdict: str, reason: str) -> str:
+    """Claude's verdict on a behaviour check: pass or fail, with one sentence."""
+    found = state.find_running_test(project, now, "review")
+    if not found:
+        return "No test waiting for a verdict."
+    today, day, test = found
+    passed = verdict == "pass"
+    test["status"] = "passed" if passed else "failed"
+    test["verdict"] = {"result": verdict, "reason": reason[:300],
+                       "at": now.isoformat(timespec="seconds")}
+    _record(project, test, today)
+    if not passed:
+        day["blocked"] = True
+    day["test"] = test
+    state.save_day(project, today, day)
+    if not passed:
+        _block_today(project, now, today, test)
+    state.log(project, "test_finished", status=test["status"], score=test.get("score"),
+              by="behaviour_check", reason=reason[:300])
+    if passed:
+        return ("Test passed by behaviour check: the rewrite does the same thing "
+                "as the original. The AI stays available.")
+    return ("Test failed by behaviour check: the AI is blocked until midnight."
+            + _backup_note(test))
+
+
 def finish_test(project: Path, now: datetime) -> str:
     found = state.find_running_test(project, now)
     if not found:
         return "No rewrite test running today."
     today, day, test = found
     cfg = state.load_config(project)
-    path = Path(project) / test["file"]
-    try:
-        lines = _read_lines(path)
-    except OSError:
-        lines = []
-    prefix, suffix = test["prefix_len"], test["suffix_len"]
-    if len(lines) < prefix + suffix:
-        zone: list[str] = []
-    else:
-        zone = lines[prefix:len(lines) - suffix]
+    zone = _zone(project, test)
     marker_left = any(MARKER in line for line in zone)
     score = 0.0 if marker_left else similarity.score(test["original"], zone, test["file"])
     elapsed = _elapsed_min(test, now)
@@ -191,7 +263,9 @@ def finish_test(project: Path, now: datetime) -> str:
                 if marker_left else "")
         return (f"Not passed yet: score {score:.2f}, {cfg['pass_ratio']:.2f} needed.{hint} "
                 f"{left:.0f} min left: keep rewriting and run /tutor:done again "
-                "as many times as you want before the time is up.")
+                "as many times as you want before the time is up. If your code does "
+                "the same thing written differently, /tutor:check asks Claude to "
+                "compare the behaviour (it ends the test).")
     test["status"] = "passed" if passed else "failed"
     _record(project, test, today)
     test["score"] = score
@@ -213,6 +287,9 @@ def finish_test(project: Path, now: datetime) -> str:
 
 
 def declare_absent(project: Path, now: datetime) -> str:
+    if state.find_running_test(project, now, "review"):
+        return ("Your rewrite is being checked (/tutor:check): an absence cannot "
+                "cancel it.")
     found = state.find_running_test(project, now)
     if found and _elapsed_min(found[2], now) > state.load_config(project)["time_limit_min"]:
         ai_allowed(project, now)  # time is up: the test fails, no absence
@@ -260,8 +337,16 @@ def declare_absent(project: Path, now: datetime) -> str:
 
 
 def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, str]:
-    found = state.find_running_test(project, now)
     cfg = state.load_config(project)
+    review = state.find_running_test(project, now, "review")
+    if review:
+        r_day, r_dayfile, r_test = review
+        waited = (now - datetime.fromisoformat(r_test["review_at"])).total_seconds() / 60
+        if waited <= REVIEW_LIMIT_MIN:
+            return False, ("Rewrite test under review: Claude is comparing your "
+                           "rewrite with the original (/tutor:check).")
+        give_verdict(project, now, "fail", "no verdict given in time")
+    found = state.find_running_test(project, now)
     if found:
         today, day, test = found
         limit = cfg["time_limit_min"]

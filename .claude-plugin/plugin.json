@@ -1,6 +1,6 @@
 {
   "name": "tutor",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "AI tutor: limits AI use (prompt quota, no code written by the AI), builds a project context with the student and runs a daily test where they rewrite a block of their own code.",
   "author": {"name": "Basile Grosjean"}
 }
