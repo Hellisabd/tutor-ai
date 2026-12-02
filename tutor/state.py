@@ -176,3 +176,46 @@ def log(project: Path, event: str, **fields) -> None:
     path = _project_dir(project) / "journal.jsonl"
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+# Guided context exchange (/tutor:on step 5, /tutor:context): the student's
+# replies are not counted in the quota while it is open. It opens when the
+# guide is printed and closes when TUTOR.md is written, after
+# EXCHANGE_MINUTES, or after EXCHANGE_MAX_REPLIES replies.
+EXCHANGE_MINUTES = 45
+EXCHANGE_MAX_REPLIES = 20
+
+
+def open_exchange(project: Path, now: datetime) -> None:
+    day = load_day(project, now.date())
+    day["exchange"] = {"opened": now.isoformat(timespec="seconds"), "replies": 0}
+    save_day(project, now.date(), day)
+    log(project, "exchange_opened")
+
+
+def exchange_open(project: Path, now: datetime) -> bool:
+    ex = load_day(project, now.date()).get("exchange")
+    if not isinstance(ex, dict):
+        return False
+    try:
+        opened = datetime.fromisoformat(str(ex.get("opened")))
+        replies = int(ex.get("replies", 0))
+    except (TypeError, ValueError):
+        return False
+    elapsed = (now - opened).total_seconds() / 60
+    return 0 <= elapsed <= EXCHANGE_MINUTES and replies < EXCHANGE_MAX_REPLIES
+
+
+def count_exchange_reply(project: Path, now: datetime) -> None:
+    day = load_day(project, now.date())
+    ex = day.get("exchange")
+    if isinstance(ex, dict):
+        ex["replies"] = int(ex.get("replies", 0)) + 1
+        save_day(project, now.date(), day)
+
+
+def close_exchange(project: Path, now: datetime) -> None:
+    day = load_day(project, now.date())
+    if day.pop("exchange", None) is not None:
+        save_day(project, now.date(), day)
+        log(project, "exchange_closed")

@@ -239,5 +239,65 @@ class TestHooksFixes(HooksBase):
         self.assertTrue(hooks.bash_writes('echo "x" > a.c'))
 
 
+class TestQuotaCounting(HooksBase):
+    def test_plugin_commands_with_options_not_counted(self):
+        self.activate()
+        for prompt in ("/tutor:statusline --remove", "/tutor:statusline --force",
+                       "/tutor:status", " /tutor:context "):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=prompt), MORNING)
+            self.assertIsNone(out, prompt)
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
+        hooks.on_prompt(dict(self.data, prompt="/tutor:statusline explain docker"), MORNING)
+        hooks.on_prompt(dict(self.data, prompt="/init"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 2)
+
+    def test_exchange_replies_not_counted_until_context_written(self):
+        self.activate()
+        state.open_exchange(self.proj, MORNING)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="it is a web server"), MORNING)
+        self.assertIn("not counted", out["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
+        hooks.on_pre_tool(dict(self.data, tool_name="Write", tool_input={
+            "file_path": str(self.proj / "TUTOR.md")}), MORNING)
+        hooks.on_prompt(dict(self.data, prompt="now help me"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 1)
+
+    def test_exchange_ignores_quota_but_not_failed_test(self):
+        self.activate()
+        day = self.day(MORNING)
+        day["prompts"] = 10
+        state.save_day(self.proj, MORNING.date(), day)
+        state.open_exchange(self.proj, MORNING)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
+        self.assertNotIn("decision", out)
+        day = self.day(MORNING)
+        day["blocked"] = True
+        state.save_day(self.proj, MORNING.date(), day)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
+        self.assertEqual(out["decision"], "block")
+
+    def test_exchange_limits(self):
+        from datetime import timedelta
+        self.activate()
+        state.open_exchange(self.proj, MORNING)
+        later = MORNING + timedelta(minutes=state.EXCHANGE_MINUTES + 1)
+        self.assertFalse(state.exchange_open(self.proj, later))
+        for _ in range(state.EXCHANGE_MAX_REPLIES):
+            hooks.on_prompt(dict(self.data, prompt="r"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
+        hooks.on_prompt(dict(self.data, prompt="r"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 1)
+
+    def test_guide_cli_opens_exchange_only_when_active(self):
+        import sys
+        cli = [sys.executable, str(ROOT / "scripts" / "tutor.py"), "context", "--guide",
+               "--project", str(self.proj)]
+        subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
+        self.assertNotIn("exchange", self.day(datetime.now()))
+        self.activate()
+        subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
+        self.assertIn("exchange", self.day(datetime.now()))
+
+
 if __name__ == "__main__":
     unittest.main()

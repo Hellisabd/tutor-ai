@@ -39,6 +39,8 @@ Using AI well starts with giving it the context of what you are working on. At t
 
 Claude never reads the assignment or a PDF and asks you to rephrase if you paste it. It then shows you a summary, you correct and validate it, and only then does Claude write `TUTOR.md`. **It is the only file the AI may write**: the hooks allow Write/Edit on `TUTOR.md` at the root of the project and nothing else, and each write is logged.
 
+Your replies during this exchange are **not counted** in the daily quota: the exchange opens when Claude starts it (first `/tutor:on` or `/tutor:context`) and closes when `TUTOR.md` is written, after 45 minutes, or after 20 replies. They are still refused while a test is running or after a failed test, and they are logged.
+
 `TUTOR.md` is injected in Claude's context at the start of every session. If it is missing, Claude suggests `/tutor:context` before helping. A section over 1,500 characters is flagged as a probable pasted assignment. Rerun `/tutor:context` to update the current state as the project moves on.
 
 ## Commands
@@ -112,7 +114,7 @@ When the project is enabled:
 
 - the AI cannot modify files (Edit, Write, NotebookEdit, Bash commands that write), except `TUTOR.md`;
 - reading PDFs (assignments) is refused;
-- the daily prompt quota is enforced (answers to Claude's multiple-choice questions do not count);
+- the daily prompt quota is enforced. What does not count: answers to Claude's multiple-choice questions, the `/tutor:*` commands (with their options, such as `/tutor:statusline --remove`), Claude Code's built-in commands that do not call the AI (`/clear`, `/model`, `/cost`, `/help`…: they never reach the hook), and your replies during the guided context exchange. Every other message to Claude counts, including commands that send a prompt to the AI (`/init`, skills, your own commands);
 - the usage rules and the project context are injected at the start of each session.
 
 The plugin's messages are in English; Claude answers in the language you write in.

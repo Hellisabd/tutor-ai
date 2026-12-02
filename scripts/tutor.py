@@ -260,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_techs(project)
     if args.command == "context":
         if args.guide:
+            if state.is_active(project):
+                state.open_exchange(project, datetime.now())
             print(context.guide())
             return 0
         return _cmd_context(project)
