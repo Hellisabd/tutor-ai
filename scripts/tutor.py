@@ -13,7 +13,7 @@ import os
 import random
 from datetime import datetime
 
-from tutor import authorship, context, hooks, indicator, rewrite, state
+from tutor import authorship, context, hooks, indicator, rewrite, state, techs
 
 
 _STATUS = {"running": "running", "passed": "passed", "failed": "failed",
@@ -36,8 +36,12 @@ _FLAGS = {"deadline": "deadline", "max_lines": "max_lines", "quota": "quota",
 
 
 def _settings_from(args) -> dict:
-    return {key: getattr(args, flag) for flag, key in _FLAGS.items()
-            if getattr(args, flag) is not None}
+    settings = {key: getattr(args, flag) for flag, key in _FLAGS.items()
+                if getattr(args, flag) is not None}
+    if args.techs is not None:
+        names = [n for n in args.techs.split(",") if n.strip()]
+        settings["techs"] = [techs.canonical(n) or n.strip() for n in names]
+    return settings
 
 
 def _describe(project: Path, today) -> list[str]:
@@ -49,7 +53,13 @@ def _describe(project: Path, today) -> list[str]:
         deadline = f"{cfg['deadline']} (passed: no more tests)"
     else:
         deadline = f"{cfg['deadline']} (D-{left})"
+    chosen = cfg.get("techs")
+    patterns = techs.load_ignore(project)
     return [f"Deadline: {deadline}",
+            "Technologies tested: " + (", ".join(chosen) if chosen
+                                       else "all (choose some with /tutor:config)"),
+            f"Excluded by {techs.IGNORE_FILE}: " + (", ".join(patterns) if patterns
+                                                    else "nothing"),
             f"Deleted block: {cfg['min_lines']} to {cfg['max_lines']} lines",
             f"Prompts per day: {cfg['quota']}",
             f"Daily test: from {cfg['test_hour']}:00, "
@@ -168,6 +178,20 @@ def _cmd_status(project: Path) -> int:
     return 0
 
 
+def _cmd_techs(project: Path) -> int:
+    files, _ = authorship.list_files(project) if authorship.is_git_repo(project) else ([], set())
+    found = techs.count(files)
+    if not found:
+        print("No known technology found in this project.")
+    else:
+        print("Technologies found (files): "
+              + ", ".join(f"{t} ({n})" for t, n in found.items()) + ".")
+    chosen = state.load_config(project).get("techs")
+    print("Chosen for the daily test: " + (", ".join(chosen) if chosen else "none yet (all)") + ".")
+    print("Known names: " + ", ".join(techs.TECHS) + ".")
+    return 0
+
+
 def _cmd_statusline(args) -> int:
     if args.install or args.remove:
         code, message = indicator.install(args.force) if args.install else indicator.remove()
@@ -187,8 +211,9 @@ def _cmd_statusline(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
-    parser.add_argument("command", choices=["on", "off", "config", "context", "statusline", "test", "done",
-                                            "absent", "status", "hook"])
+    parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
+                                            "techs", "test", "done", "absent", "status",
+                                            "hook"])
     parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -196,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quota", type=int)
     parser.add_argument("--test-hour", dest="test_hour", type=int)
     parser.add_argument("--time-limit", dest="time_limit", type=int, help="minutes")
+    parser.add_argument("--techs", help="technologies the daily test may pick from, "
+                                        "comma-separated (e.g. Docker,Python)")
     parser.add_argument("--install", action="store_true",
                         help="statusline: add it to the Claude Code settings")
     parser.add_argument("--remove", action="store_true",
@@ -225,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_off(project)
     if args.command == "status":
         return _cmd_status(project)
+    if args.command == "techs":
+        return _cmd_techs(project)
     if args.command == "context":
         if args.guide:
             print(context.guide())

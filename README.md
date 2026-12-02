@@ -47,7 +47,7 @@ Claude never reads the assignment or a PDF and asks you to rephrase if you paste
 |---|---|
 | `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
 | `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
-| `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule) |
+| `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule, technologies tested) |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
 | `/tutor:done` | Finishes the running test and scores it |
@@ -88,6 +88,13 @@ A project's settings are set with `/tutor:on` then `/tutor:config`. They take pr
 
 From `test_hour` (14:00), the first prompt or the first session of the day starts the test. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
 
+Which code can be picked:
+
+- **Your lines**: lines `git blame` attributes to your `git config user.email`, plus lines not committed yet and files not tracked yet (written in your working copy). Files ignored by `.gitignore` are never picked.
+- **Chosen technologies only**: at the first `/tutor:on` (or with `/tutor:config`), you choose which technologies the test may touch among those found in the project (Docker, Shell, Makefile, C, C++, Python, Java, JavaScript, TypeScript, Go, Rust, C#, PHP, Kotlin, Swift, YAML). `tutor.py techs` lists what the project contains. Projects set up before 0.3.3 test every technology until you choose.
+- **Minus `.tutorignore`**: a file at the root of the project, same syntax as `.gitignore` (`src/provided/`, `*.java`, `lib/utils.py`; `!` is not supported). Put the files you were given there: they are never touched. You write it yourself.
+- **Logical blocks**: a function or loop body (braces), an indented block (Python, YAML), a paragraph (shell, Makefile), or for a Dockerfile a run of whole instructions inside a stage, blank lines and comments not counted, a multi-line instruction never cut.
+
 - Pass: at least 80% similarity with the original, within 30 minutes.
 - Fail: the AI is blocked until midnight.
 - During the test, the AI is refused, except for the `/tutor:*` commands.
@@ -120,7 +127,7 @@ The plugin works on the honor system: a `git checkout` of the deleted block, cha
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

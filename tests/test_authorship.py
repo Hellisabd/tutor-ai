@@ -91,7 +91,8 @@ class AuthorshipTest(unittest.TestCase):
         self.assertEqual(authorship.user_email(self.p), "me@example.com")
         self.assertEqual(len(authorship.owned_lines(self.p, "main.c", "ME@example.com")), 10)
         (self.p / "main.c").write_text(C_CODE + "int z;\n")
-        self.assertNotIn(10, authorship.owned_lines(self.p, "main.c", "me@example.com"))
+        # a line not committed yet was written here, so it counts as the user's
+        self.assertIn(10, authorship.owned_lines(self.p, "main.c", "me@example.com"))
 
     def test_accented_filename(self):
         (self.p / "café x.c").write_text(C_CODE, encoding="utf-8")

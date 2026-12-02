@@ -49,7 +49,8 @@ class BlocksTest(unittest.TestCase):
         lines = ["FROM debian\n", "\n"]
         lines += ["RUN apt-get update\n", "ENV A=1\n", "RUN a\n", "ENV B=2\n",
                   "RUN b\n", "RUN c\n", "\n", "CMD x\n"]
-        self.assertEqual(find_blocks("Dockerfile", lines, 5, 15), [(2, 8)])
+        # whole instructions after FROM; blank lines are skipped when counting
+        self.assertEqual(find_blocks("Dockerfile", lines, 5, 15), [(2, 10), (3, 10), (4, 10)])
 
     def test_braces_in_strings(self):
         lines = ['void g(void)\n', '{\n', '    puts("{");\n', '    a();\n',

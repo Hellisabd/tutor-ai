@@ -88,10 +88,62 @@ def _paragraph_blocks(lines: list[str]) -> list[tuple[int, int]]:
     return out
 
 
+def is_dockerfile(filename: str) -> bool:
+    name = os.path.basename(filename)
+    return (name in ("Dockerfile", "Containerfile") or name.startswith("Dockerfile.")
+            or name.lower().endswith(".dockerfile"))
+
+
+def _dockerfile_blocks(lines: list[str], min_lines: int,
+                       max_lines: int) -> list[tuple[int, int]]:
+    """Runs of whole instructions inside a stage (after its FROM line).
+
+    Blank lines and comments are skipped when counting, so a Dockerfile with a
+    blank line between instructions still has blocks; a multi-line instruction
+    (ending with a backslash) is never cut.
+    """
+    stages: list[list[tuple[int, int]]] = []  # instructions: [first line, last line + 1)
+    i, n = 0, len(lines)
+    while i < n:
+        text = lines[i].strip()
+        if not text or text.startswith("#"):
+            i += 1
+            continue
+        start = i
+        while lines[i].rstrip().endswith("\\") and i + 1 < n:
+            i += 1
+        i += 1
+        if text.upper().startswith("FROM ") or text.upper() == "FROM":
+            stages.append([])
+        elif stages:
+            stages[-1].append((start, i))
+        else:  # instructions before any FROM (ARG): their own stage
+            stages.append([(start, i)])
+
+    def size(a: int, b: int) -> int:
+        return sum(1 for k in range(a, b) if lines[k].strip())
+
+    out: list[tuple[int, int]] = []
+    for instr in stages:
+        for s_idx in range(len(instr)):
+            best = None
+            for e_idx in range(s_idx, len(instr)):
+                count = size(instr[s_idx][0], instr[e_idx][1])
+                if count > max_lines:
+                    break
+                if count >= min_lines:
+                    best = (instr[s_idx][0], instr[e_idx][1])
+            if best:
+                out.append(best)
+    return out
+
+
 def find_blocks(filename: str, lines: list[str], min_lines: int,
                 max_lines: int) -> list[tuple[int, int]]:
     """Line ranges [start, end) (block bodies) whose size is in [min, max]."""
     clean = _clean(lines)
+    if is_dockerfile(filename):
+        return sorted(set(_dockerfile_blocks(clean, min_lines, max_lines)))
     ext = os.path.splitext(os.path.basename(filename))[1].lower()
     if ext in BRACE_EXT:
         raw = _brace_blocks(clean)
