@@ -6,7 +6,7 @@ A Claude Code plugin that sets a learning framework to limit AI use: a daily pro
 
 ### Requirements
 
-- **Python 3**, as `python3` in the PATH: the hooks and commands are Python scripts (standard library only). Without it the tutor does nothing; a message says so at the start of each session. Install it with `sudo apt install python3` (Debian/Ubuntu), `sudo dnf install python3` (Fedora), `brew install python3` or python.org (macOS), python.org on Windows (then check that `python3` works in Git Bash). Check with `python3 --version`.
+- **Python 3.9 or newer**, as `python3` in the PATH (`python` or `py -3` also work): the hooks and commands are Python scripts (standard library only), started by a small `sh` launcher. Without it the tutor does nothing; a message says so at the start of each session. Install it with `sudo apt install python3` (Debian/Ubuntu), `sudo dnf install python3` (Fedora), `brew install python3` or python.org (macOS), python.org on Windows (then check that `python3` works in Git Bash). Check with `python3 --version`. Native Windows (not WSL) has not been tested: the launcher needs `sh` (Git Bash).
 - **git**, with access to this private repository (SSH or token).
 
 ### From Claude Code in a terminal

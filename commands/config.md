@@ -3,6 +3,8 @@ description: Change the tutor-ai settings of this project (deadline, lines, quot
 allowed-tools: Bash(sh:*), AskUserQuestion
 ---
 
+If an output below contains `TUTOR_PYTHON_MISSING`, show the student the message that follows it and stop: do nothing else.
+
 Current settings:
 !`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" config --project "${CLAUDE_PROJECT_DIR}"`
 

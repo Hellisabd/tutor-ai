@@ -3,6 +3,8 @@ description: Update tutor-ai to its latest version, then reload it
 allowed-tools: Bash(sh:*)
 ---
 
+If an output below contains `TUTOR_PYTHON_MISSING`, show the student the message that follows it and stop: do nothing else.
+
 Update of the marketplace and of the plugin:
 !`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" update --project "${CLAUDE_PROJECT_DIR}"`
 

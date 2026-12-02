@@ -4,6 +4,8 @@ allowed-tools: Bash(sh:*), AskUserQuestion
 argument-hint: "[--remove]"
 ---
 
+If an output below contains `TUTOR_PYTHON_MISSING`, show the student the message that follows it and stop: do nothing else.
+
 Arguments: $ARGUMENTS
 
 Follow exactly these steps, without writing any file yourself:

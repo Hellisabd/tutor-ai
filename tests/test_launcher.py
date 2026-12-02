@@ -37,7 +37,7 @@ class TestLauncher(unittest.TestCase):
         r = self.run_sh("hook", "session-start", path=self.nopython_path())
         self.assertEqual(r.returncode, 0)
         out = json.loads(r.stdout)
-        self.assertIn("Python 3 was not found", out["systemMessage"])
+        self.assertIn("Python 3.9 or newer was not found", out["systemMessage"])
         self.assertIn("Python 3", out["hookSpecificOutput"]["additionalContext"])
 
     def test_other_hooks_quiet_without_python(self):
