@@ -115,6 +115,60 @@ def _cmd_on(project: Path) -> int:
     return 0
 
 
+UPDATE_MARKETPLACE = ["claude", "plugin", "marketplace", "update", "tutor-ai"]
+UPDATE_PLUGIN = ["claude", "plugin", "update", "tutor@tutor-ai"]
+UPDATE_SCOPES = (None, "project", "local")  # None: the CLI default (user)
+UPDATE_BUDGET_S = 100  # under the 2-minute limit of a command's `!` step
+
+
+def _cmd_update() -> int:
+    """Update the marketplace then the plugin with the Claude Code CLI. The new
+    version loads after /reload-plugins (a plugin cannot reload itself).
+    Always exits 0: a slash command's `!` step must show the message."""
+    import shutil
+    import subprocess
+    import time
+    if not shutil.which("claude"):
+        print("tutor-ai: the `claude` command was not found; update with /plugin "
+              "(Marketplaces tab, tutor-ai, Update).")
+        return 0
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    deadline = time.monotonic() + UPDATE_BUDGET_S
+
+    def run(cmd):
+        left = deadline - time.monotonic()
+        if left <= 1:
+            raise subprocess.TimeoutExpired(cmd, 0)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=left,
+                           stdin=subprocess.DEVNULL, env=env)
+        out = (r.stdout + r.stderr).strip()
+        print(f"$ {' '.join(cmd)}\n{out or '(no output)'}")
+        return r.returncode, out
+
+    try:
+        code, _ = run(UPDATE_MARKETPLACE)
+        if code != 0:
+            print(f"tutor-ai: marketplace update failed (exit code {code}).")
+            return 0
+        for scope in UPDATE_SCOPES:
+            cmd = UPDATE_PLUGIN + (["--scope", scope] if scope else [])
+            code, out = run(cmd)
+            if code == 0:
+                break
+        else:
+            print(f"tutor-ai: plugin update failed (exit code {code}).")
+            return 0
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"tutor-ai: update stopped: {exc}")
+        return 0
+    if "already" in out.lower() or "up to date" in out.lower():
+        print("tutor-ai is already up to date.")
+    else:
+        print("Type /reload-plugins now to load the new version (or open a new "
+              "session): until then, tutor-ai may not work correctly.")
+    return 0
+
+
 def _cmd_off(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     marker = project / state.MARKER
@@ -217,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
                                             "techs", "test", "done", "absent", "status",
-                                            "hook"])
+                                            "update", "hook"])
     parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -254,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_on(project)
     if args.command == "off":
         return _cmd_off(project)
+    if args.command == "update":
+        return _cmd_update()
     if args.command == "status":
         return _cmd_status(project)
     if args.command == "techs":

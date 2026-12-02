@@ -50,6 +50,7 @@ The **first** time the context is built, your replies are **not counted** in the
 | `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
 | `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
 | `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule, technologies tested) |
+| `/tutor:update` | Updates the plugin to its latest version; then type `/reload-plugins` to load it (settings, quota, test and context are kept) |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
 | `/tutor:done` | Finishes the running test and scores it |
@@ -132,6 +133,8 @@ python3 <plugin>/scripts/tutor.py status
 Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
+
+**From the plugin**: `/tutor:update` updates the marketplace and the plugin (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`). A plugin cannot reload itself: type `/reload-plugins` afterwards (or open a new session). `/tutor:off` then `/tutor:on` does not load a new version.
 
 **Automatic**: in Claude Code, `/plugin` → **Marketplaces** tab → `tutor-ai` → **Enable auto-update** (off by default for third-party marketplaces). Claude Code then checks for updates at the start of each session; the new version loads at the next session (or right away with `/reload-plugins`).
 

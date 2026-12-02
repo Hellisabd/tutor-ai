@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import subprocess
@@ -107,7 +108,7 @@ class TestCli(unittest.TestCase):
         files = sorted((ROOT / "commands").glob("*.md"))
         self.assertEqual([f.stem for f in files],
                          ["absent", "config", "context", "done", "off", "on", "status",
-                          "statusline", "test"])
+                          "statusline", "test", "update"])
         for f in files:
             text = f.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("---\n"), f)
@@ -166,6 +167,66 @@ class TestSetup(TestCli):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("Prompts per day: 3", r.stdout)
         self.assertIn(FUTURE, r.stdout)
+
+
+
+class TestUpdate(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tutor_cli", ROOT / "scripts" / "tutor.py")
+        self.cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.cli)
+
+    def update(self, results, which="/bin/claude"):
+        """Run _cmd_update with fake `claude` calls; `results` are
+        (returncode, output) pairs or exceptions, in call order."""
+        from unittest import mock
+        calls, results = [], list(results)
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            self.assertNotIn("CLAUDECODE", kw["env"])
+            res = results.pop(0)
+            if isinstance(res, Exception):
+                raise res
+            return mock.Mock(returncode=res[0], stdout=res[1], stderr="")
+        buf = io.StringIO()
+        with mock.patch("shutil.which", return_value=which), \
+                mock.patch("subprocess.run", side_effect=fake_run), \
+                mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), \
+                mock.patch("sys.stdout", buf):
+            self.assertEqual(self.cli._cmd_update(), 0)
+        return calls, buf.getvalue()
+
+    def test_new_version(self):
+        calls, out = self.update([(0, "ok"), (0, "Updated to 0.3.6")])
+        self.assertEqual(calls, [self.cli.UPDATE_MARKETPLACE, self.cli.UPDATE_PLUGIN])
+        self.assertIn("/reload-plugins", out)
+
+    def test_already_up_to_date(self):
+        _, out = self.update([(0, "ok"), (0, "tutor is already at the latest version")])
+        self.assertIn("already up to date", out)
+        self.assertNotIn("/reload-plugins", out)
+
+    def test_marketplace_failure_stops(self):
+        calls, out = self.update([(1, "network error")])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("marketplace update failed", out)
+
+    def test_other_scopes_tried(self):
+        calls, out = self.update([(0, "ok"), (1, "not installed"), (0, "Updated")])
+        self.assertEqual(calls[2], self.cli.UPDATE_PLUGIN + ["--scope", "project"])
+        self.assertIn("/reload-plugins", out)
+        calls, out = self.update([(0, "ok"), (1, "x"), (1, "x"), (1, "x")])
+        self.assertIn("plugin update failed", out)
+
+    def test_timeout_and_missing_cli(self):
+        import subprocess
+        calls, out = self.update([subprocess.TimeoutExpired("claude", 50)])
+        self.assertIn("update stopped", out)
+        calls, out = self.update([], which=None)
+        self.assertEqual(calls, [])
+        self.assertIn("/plugin", out)
 
 
 if __name__ == "__main__":
