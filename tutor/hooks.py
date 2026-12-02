@@ -22,6 +22,7 @@ _BASH_WRITE = re.compile(
 _PLUGIN_CMD = re.compile(
     r"/tutor:(?:(?:on|off|config|context|test|done|absent|status)"
     r"|statusline(?:\s+--remove)?)\s*")
+_SLASH_CMD = re.compile(r"/[\w:.-]+(?:\s|$)")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
@@ -82,8 +83,7 @@ def on_prompt(data: dict, now: datetime,
         return None, 0, ""  # plugin commands always go through
     message = _autostart(project, now, rng)
     prompt = str(data.get("prompt", ""))
-    if (not prompt.lstrip().startswith("/") and state.exchange_open(project, now)
-            and context.check(project)["status"] in ("missing", "empty")):
+    if not _SLASH_CMD.match(prompt.strip()) and _in_first_exchange(project, now):
         return _exchange_reply(project, now, message, prompt)
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:
@@ -107,6 +107,18 @@ def on_prompt(data: dict, now: datetime,
     elif remaining == 0:
         out["systemMessage"] = "tutor-ai: this was your last prompt today."
     return out, 0, ""
+
+
+def _in_first_exchange(project: Path, now: datetime) -> bool:
+    """True while the first context exchange gives free replies: open, the
+    context not written yet, and the day's quota not used up."""
+    if not state.exchange_open(project, now):
+        return False
+    if context.check(project)["status"] not in ("missing", "empty"):
+        state.finish_exchange(project)  # written once: never free again
+        return False
+    used = state.load_day(project, now.date()).get("prompts", 0)
+    return used < state.load_config(project)["quota"]
 
 
 def _exchange_reply(project: Path, now: datetime, message: str,

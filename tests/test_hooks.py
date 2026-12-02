@@ -260,18 +260,32 @@ class TestQuotaCounting(HooksBase):
         (self.proj / "TUTOR.md").write_text("## Subject\nA web server.\n", encoding="utf-8")
         hooks.on_prompt(dict(self.data, prompt="now help me"), MORNING)
         self.assertEqual(self.day(MORNING)["prompts"], 2)
+        (self.proj / "TUTOR.md").unlink()  # deleting it does not reopen it
+        hooks.on_prompt(dict(self.data, prompt="/src/main.c holds the loop"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 3)
+
+    def test_path_answer_is_not_a_command(self):
+        self.activate()
+        state.open_exchange(self.proj, MORNING)
+        hooks.on_prompt(dict(self.data, prompt="/src/main.c holds the loop"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
 
     def test_exchange_only_once_per_project(self):
         self.activate()
         self.assertTrue(state.open_exchange(self.proj, MORNING))
         self.assertFalse(state.open_exchange(self.proj, MORNING))
 
-    def test_exchange_ignores_quota_but_not_failed_test(self):
+    def test_exchange_needs_quota_left_and_no_failed_test(self):
         self.activate()
         day = self.day(MORNING)
         day["prompts"] = 10
         state.save_day(self.proj, MORNING.date(), day)
         state.open_exchange(self.proj, MORNING)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
+        self.assertEqual(out["decision"], "block")  # quota used up: not free
+        day = self.day(MORNING)
+        day["prompts"] = 3
+        state.save_day(self.proj, MORNING.date(), day)
         out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
         self.assertNotIn("decision", out)
         day = self.day(MORNING)

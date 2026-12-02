@@ -219,8 +219,18 @@ def exchange_open(project: Path, now: datetime) -> bool:
         replies = int(ex.get("replies", 0))
     except (TypeError, ValueError):
         return False
+    if ex.get("finished"):
+        return False
     elapsed = (now - opened).total_seconds() / 60
     return 0 <= elapsed <= EXCHANGE_MINUTES and replies < EXCHANGE_MAX_REPLIES
+
+
+def finish_exchange(project: Path) -> None:
+    ex = load_exchange(project)
+    if ex is not None and not ex.get("finished"):
+        ex["finished"] = True
+        _exchange_path(project).write_text(json.dumps(ex), encoding="utf-8")
+        log(project, "exchange_finished")
 
 
 def count_exchange_reply(project: Path) -> None:
