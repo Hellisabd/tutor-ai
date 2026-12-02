@@ -110,6 +110,9 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
         return "Absence declared today: no rewrite test."
     if day.get("test"):
         return "A rewrite test already exists today."
+    _expire_review(project, now)
+    if state.find_running_test(project, now, "review"):
+        return "A rewrite test is under review (/tutor:check): wait for the verdict."
     found = state.find_running_test(project, now)
     if found and _elapsed_min(found[2], now) > state.load_config(project)["time_limit_min"]:
         ai_allowed(project, now)  # close yesterday's expired test first
@@ -174,10 +177,34 @@ def _zone(project: Path, test: dict) -> list[str]:
 REVIEW_LIMIT_MIN = 15  # time Claude has to give its verdict
 
 
+def _block_on(project: Path, moment: datetime) -> None:
+    """Block the AI on the day a failure happened (a check or verdict can come
+    after midnight)."""
+    day = state.load_day(project, moment.date())
+    day["blocked"] = True
+    state.save_day(project, moment.date(), day)
+
+
+def _expire_review(project: Path, now: datetime) -> str:
+    """Fail a review left without verdict for REVIEW_LIMIT_MIN; its message,
+    or "" when there is no expired review."""
+    review = state.find_running_test(project, now, "review")
+    if not review:
+        return ""
+    test = review[2]
+    deadline = datetime.fromisoformat(test["review_at"]) + timedelta(minutes=REVIEW_LIMIT_MIN)
+    if now <= deadline:
+        return ""
+    return _close_review(project, review, "fail", "no verdict given in time", deadline)
+
+
 def request_check(project: Path, now: datetime) -> str:
     """End the test and hand both blocks to Claude, which judges whether the
     rewrite does the same thing as the original (/tutor:check). Only once,
     and it ends the retries: the original is shown."""
+    expired = _expire_review(project, now)
+    if expired:
+        return expired
     if state.find_running_test(project, now, "review"):
         return _review_text(state.find_running_test(project, now, "review")[2],
                             state.load_config(project))
@@ -216,28 +243,36 @@ def _review_text(test: dict, cfg: dict) -> str:
 
 def give_verdict(project: Path, now: datetime, verdict: str, reason: str) -> str:
     """Claude's verdict on a behaviour check: pass or fail, with one sentence."""
-    found = state.find_running_test(project, now, "review")
-    if not found:
+    expired = _expire_review(project, now)
+    if expired:
+        return "Too late for a verdict. " + expired
+    review = state.find_running_test(project, now, "review")
+    if not review:
         return "No test waiting for a verdict."
-    today, day, test = found
+    return _close_review(project, review, verdict, reason, now)
+
+
+def _close_review(project: Path, review, verdict: str, reason: str,
+                  moment: datetime) -> str:
+    today, day, test = review
     passed = verdict == "pass"
     test["status"] = "passed" if passed else "failed"
     test["verdict"] = {"result": verdict, "reason": reason[:300],
-                       "at": now.isoformat(timespec="seconds")}
+                       "at": moment.isoformat(timespec="seconds")}
     _record(project, test, today)
     if not passed:
         day["blocked"] = True
     day["test"] = test
     state.save_day(project, today, day)
-    if not passed:
-        _block_today(project, now, today, test)
+    if not passed and moment.date() != today:
+        _block_on(project, moment)
     state.log(project, "test_finished", status=test["status"], score=test.get("score"),
               by="behaviour_check", reason=reason[:300])
     if passed:
         return ("Test passed by behaviour check: the rewrite does the same thing "
                 "as the original. The AI stays available.")
-    return ("Test failed by behaviour check: the AI is blocked until midnight."
-            + _backup_note(test))
+    return (f"Test failed by behaviour check ({reason[:300]}): the AI is blocked "
+            "until midnight." + _backup_note(test))
 
 
 def finish_test(project: Path, now: datetime) -> str:
@@ -287,6 +322,7 @@ def finish_test(project: Path, now: datetime) -> str:
 
 
 def declare_absent(project: Path, now: datetime) -> str:
+    _expire_review(project, now)
     if state.find_running_test(project, now, "review"):
         return ("Your rewrite is being checked (/tutor:check): an absence cannot "
                 "cancel it.")
@@ -338,14 +374,12 @@ def declare_absent(project: Path, now: datetime) -> str:
 
 def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, str]:
     cfg = state.load_config(project)
-    review = state.find_running_test(project, now, "review")
-    if review:
-        r_day, r_dayfile, r_test = review
-        waited = (now - datetime.fromisoformat(r_test["review_at"])).total_seconds() / 60
-        if waited <= REVIEW_LIMIT_MIN:
-            return False, ("Rewrite test under review: Claude is comparing your "
-                           "rewrite with the original (/tutor:check).")
-        give_verdict(project, now, "fail", "no verdict given in time")
+    expired = _expire_review(project, now)
+    if expired and state.load_day(project, now.date()).get("blocked"):
+        return False, expired
+    if state.find_running_test(project, now, "review"):
+        return False, ("Rewrite test under review: Claude is comparing your "
+                       "rewrite with the original (/tutor:check).")
     found = state.find_running_test(project, now)
     if found:
         today, day, test = found

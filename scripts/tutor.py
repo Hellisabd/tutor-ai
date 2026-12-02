@@ -364,8 +364,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "check":
         print(rewrite.request_check(project, now))
     elif args.command == "verdict":
-        if args.name not in ("pass", "fail"):
-            print("tutor-ai: verdict must be pass or fail.")
+        if args.name not in ("pass", "fail") or not args.reason.strip():
+            print("tutor-ai: usage: verdict pass|fail --reason \"one sentence\".")
             return 1
         print(rewrite.give_verdict(project, now, args.name, args.reason))
     else:

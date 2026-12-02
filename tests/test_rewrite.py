@@ -175,6 +175,26 @@ class TestRewrite(RewriteBase):
         self.assertFalse(ok)
         self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "failed")
 
+    def test_late_verdict_refused_and_midnight_block(self):
+        late = T0.replace(hour=23, minute=40)
+        rewrite.start_test(self.proj, late, random.Random(1))
+        test = state.load_day(self.proj, late.date())["test"]
+        lines = self.original.decode().splitlines(True)
+        self.file.write_text("".join(lines[:test["prefix_len"]] + ["    return 0\n"]
+                                     + lines[len(lines) - test["suffix_len"]:]), encoding="utf-8")
+        rewrite.request_check(self.proj, late + timedelta(minutes=10))
+        after = late + timedelta(minutes=25)  # 00:05, verdict in time
+        rewrite.give_verdict(self.proj, after, "fail", "returns 0")
+        self.assertTrue(state.load_day(self.proj, after.date())["blocked"])
+
+    def test_verdict_after_limit_is_a_fail(self):
+        self.start()
+        self.rewrite_differently("    ys = [x + i for i in range(8)]\n    return x\n")
+        rewrite.request_check(self.proj, T0 + timedelta(minutes=5))
+        msg = rewrite.give_verdict(self.proj, T0 + timedelta(minutes=40), "pass", "same")
+        self.assertIn("Too late", msg)
+        self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "failed")
+
     def test_check_with_high_score_just_passes(self):
         self.start()
         self.file.write_bytes(self.original)
