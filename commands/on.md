@@ -1,23 +1,26 @@
 ---
 description: Enable tutor-ai in the current project (setup on first run)
-allowed-tools: Bash(python3:*), AskUserQuestion, Read, Write, Edit
+allowed-tools: Bash(sh:*), AskUserQuestion, Read, Write, Edit
 ---
 
 Project status:
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}"`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" config --project "${CLAUDE_PROJECT_DIR}"`
 
 Project context:
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" context --project "${CLAUDE_PROJECT_DIR}"`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" context --project "${CLAUDE_PROJECT_DIR}"`
 
 Technologies in the project:
-!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" techs --project "${CLAUDE_PROJECT_DIR}"`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" techs --project "${CLAUDE_PROJECT_DIR}"`
+
+If the outputs above contain `TUTOR_PYTHON_MISSING`, stop here: show the student the message
+that follows it (Python 3 is required, how to install it, restart Claude Code). Do nothing else.
 
 Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
 
 1. If the status above says "Project: configured.", run with Bash:
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" on --project "${CLAUDE_PROJECT_DIR}"`
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}"`
    then display its result as is. If the "Project status" above shows "Technologies tested: all", ask the questions
-   of step 2b, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}" --techs A,B`,
+   of step 2b, run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" config --project "${CLAUDE_PROJECT_DIR}" --techs A,B`,
    display its result. Then go to step 5.
 
 2. Otherwise, ask the user these setup questions with AskUserQuestion
@@ -45,14 +48,14 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
      this file yourself.
 
 3. Then run with Bash, with the chosen values:
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M --techs A,B`
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M --techs A,B`
 
 4. Display its result as is. If it refuses some settings, ask only the related questions again and rerun.
 
 5. If the project context above is missing or empty, build it now with the student, as part
    of the setup. Tell them in one sentence why (so the tutor's help fits their project), get
    the guide below with Bash and follow its "build" part:
-   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" context --guide --project "${CLAUDE_PROJECT_DIR}"`
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" context --guide --project "${CLAUDE_PROJECT_DIR}"`
    If the context already exists, stop here and mention /tutor:context to update it.
 
 Talk to the user in the language they write in.

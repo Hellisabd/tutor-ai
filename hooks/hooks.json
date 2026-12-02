@@ -6,8 +6,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py", "hook", "session-start"],
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh",
+              "hook",
+              "session-start"
+            ],
             "timeout": 30
           }
         ]
@@ -18,8 +22,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py", "hook", "prompt"],
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh",
+              "hook",
+              "prompt"
+            ],
             "timeout": 30
           }
         ]
@@ -31,8 +39,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py", "hook", "pre-tool"],
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh",
+              "hook",
+              "pre-tool"
+            ],
             "timeout": 30
           }
         ]

@@ -114,8 +114,8 @@ class TestCli(unittest.TestCase):
             self.assertTrue(text.startswith("---\n"), f)
             front = text.split("---", 2)[1]
             self.assertIn("description:", front)
-            self.assertIn("allowed-tools: Bash(python3:*)", front)
-            self.assertIn("tutor.py", text)
+            self.assertIn("allowed-tools: Bash(sh:*)", front)
+            self.assertIn("scripts/run.sh", text)
 
     def test_manifests_valid(self):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
@@ -176,6 +176,9 @@ class TestUpdate(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("tutor_cli", ROOT / "scripts" / "tutor.py")
         self.cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.cli)
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.home_claude = str(Path(self.home.name) / ".local" / "bin" / "claude")
 
     def update(self, results, which="/bin/claude"):
         """Run _cmd_update with fake `claude` calls; `results` are
@@ -184,7 +187,8 @@ class TestUpdate(unittest.TestCase):
         calls, results = [], list(results)
 
         def fake_run(cmd, **kw):
-            calls.append(cmd)
+            self.assertEqual(cmd[0], which or self.home_claude)
+            calls.append(["claude"] + cmd[1:])
             self.assertNotIn("CLAUDECODE", kw["env"])
             res = results.pop(0)
             if isinstance(res, Exception):
@@ -192,6 +196,7 @@ class TestUpdate(unittest.TestCase):
             return mock.Mock(returncode=res[0], stdout=res[1], stderr="")
         buf = io.StringIO()
         with mock.patch("shutil.which", return_value=which), \
+                mock.patch.object(self.cli.Path, "home", return_value=Path(self.home.name)), \
                 mock.patch("subprocess.run", side_effect=fake_run), \
                 mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), \
                 mock.patch("sys.stdout", buf):
@@ -226,7 +231,17 @@ class TestUpdate(unittest.TestCase):
         self.assertIn("update stopped", out)
         calls, out = self.update([], which=None)
         self.assertEqual(calls, [])
-        self.assertIn("/plugin", out)
+        self.assertIn("claude plugin update tutor@tutor-ai", out)
+        self.assertIn("/reload-plugins", out)
+
+    def test_claude_found_in_local_bin(self):
+        exe = Path(self.home_claude)
+        exe.parent.mkdir(parents=True)
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+        calls, out = self.update([(0, "ok"), (0, "Updated")], which=None)
+        self.assertEqual(calls, [self.cli.UPDATE_MARKETPLACE, self.cli.UPDATE_PLUGIN])
+        self.assertIn("/reload-plugins", out)
 
 
 if __name__ == "__main__":

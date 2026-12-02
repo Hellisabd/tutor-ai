@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -123,7 +124,10 @@ def settings_path() -> Path:
 
 
 def _command() -> str:
-    return f'python3 "{state.home() / LAUNCHER}"'
+    """The status line command, with the interpreter running this code (the
+    launcher may have found `python` or `py` rather than `python3`)."""
+    exe = Path(sys.executable).as_posix() if sys.executable else "python3"
+    return f'"{exe}" "{state.home() / LAUNCHER}"'
 
 
 def _is_ours(entry) -> bool:
