@@ -136,6 +136,16 @@ def _find_claude() -> str | None:
     return None
 
 
+def _version() -> str:
+    """Version of the plugin copy running this code."""
+    try:
+        data = json.loads((indicator.PLUGIN_ROOT / ".claude-plugin" / "plugin.json")
+                          .read_text(encoding="utf-8"))
+        return str(data.get("version") or "?")
+    except (OSError, ValueError):
+        return "?"
+
+
 def _cmd_update() -> int:
     """Update the marketplace then the plugin with the Claude Code CLI. The new
     version loads after /reload-plugins (a plugin cannot reload itself).
@@ -152,6 +162,7 @@ def _cmd_update() -> int:
               "and add ~/.local/bin to your PATH. Or, in Claude run from a terminal: /plugin. "
               "Then type /reload-plugins here.")
         return 0
+    print(f"tutor-ai {_version()} is running now.")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     deadline = time.monotonic() + UPDATE_BUDGET_S
 
@@ -223,8 +234,10 @@ def _cmd_context(project: Path) -> int:
 
 def _cmd_status(project: Path) -> int:
     if not state.is_active(project):
-        print("tutor-ai is not enabled in this project (/tutor:on to enable it).")
+        print(f"tutor-ai {_version()} is not enabled in this project "
+              "(/tutor:on to enable it).")
         return 0
+    print(f"tutor-ai version {_version()}.")
     now = datetime.now()
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
