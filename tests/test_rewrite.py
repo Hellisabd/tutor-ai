@@ -52,6 +52,21 @@ class TestRewrite(RewriteBase):
         day = state.load_day(self.proj, T0.date())
         self.assertEqual(day["test"]["status"], "running")
 
+    def test_backup_kept_outside_repo(self):
+        self.start()
+        test = state.load_day(self.proj, T0.date())["test"]
+        backup = Path(test["backup"])
+        self.assertFalse(str(backup).startswith(str(self.proj)))
+        self.assertIn("".join(test["original"]), backup.read_text(encoding="utf-8"))
+        msg = rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        self.assertIn(str(backup), msg)  # the marker is still there: failed
+
+    def test_timeout_message_gives_backup(self):
+        self.start()
+        ok, msg = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=45))
+        self.assertFalse(ok)
+        self.assertIn("backups", msg)
+
     def test_start_twice_refused(self):
         self.start()
         before = self.file.read_bytes()

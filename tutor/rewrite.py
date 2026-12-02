@@ -47,6 +47,23 @@ def running_info(project: Path, test: dict, now: datetime) -> str:
             f"{test['start'] + 1}, {left:.0f} min left")
 
 
+def _save_backup(project: Path, day: str, rel: str, start: int,
+                 original: list[str]) -> Path:
+    """Keep a copy of the deleted block outside the repository: it may have
+    never been committed, so git alone cannot bring it back."""
+    folder = state.home() / state.project_id(project) / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{day}.txt"
+    header = f"# {rel}, from line {start + 1}\n"
+    path.write_text(header + "".join(original), encoding="utf-8")
+    return path
+
+
+def _backup_note(test: dict) -> str:
+    backup = test.get("backup")
+    return f" The original block is saved in {backup}." if backup else ""
+
+
 def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     today = now.date()
     day = state.load_day(project, today)
@@ -72,8 +89,10 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     original = lines[start:end]
     first = original[0]
     marker = _indent(first) + MARKER + _ending(first)
+    backup = _save_backup(project, today.isoformat(), rel, start, original)
     _write_lines(path, lines[:start] + [marker] + lines[end:])
     day["test"] = {
+        "backup": str(backup),
         "file": rel,
         "start": start,
         "prefix_len": start,
@@ -124,7 +143,7 @@ def finish_test(project: Path, now: datetime) -> str:
         return (f"Test passed: score {score:.2f} in {duration:.1f} min. "
                 "The AI stays available.")
     return (f"Test failed: score {score:.2f} in {duration:.1f} min. "
-            "The AI is blocked until midnight.")
+            "The AI is blocked until midnight." + _backup_note(test))
 
 
 def declare_absent(project: Path, now: datetime) -> str:
@@ -153,8 +172,8 @@ def declare_absent(project: Path, now: datetime) -> str:
     state.log(project, "bypass", restored=restored)
     if restore_failed:
         return ("Absence declared, but restoring the block failed "
-                f"({test['file']} unreadable): restore it yourself (git). "
-                "No test today.")
+                f"({test['file']} unreadable): restore it yourself."
+                + _backup_note(test) + " No test today.")
     if test and test.get("status") == "failed":
         return ("Absence declared, but the test failed: the failure stays "
                 "recorded and the AI stays blocked until midnight.")
@@ -177,7 +196,7 @@ def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
             state.log(project, "test_finished", status="failed",
                       reason="timeout")
             return False, ("Time limit exceeded: test failed, the AI is "
-                           "blocked until midnight.")
+                           "blocked until midnight." + _backup_note(test))
         return False, ("Rewrite test running: "
                        f"{running_info(project, test, now)}. Finish it (/tutor:done) "
                        "before using the AI.")

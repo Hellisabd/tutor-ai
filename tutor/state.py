@@ -79,6 +79,12 @@ def validate_settings(settings: dict, today: date) -> list[str]:
         else:
             if deadline < today:
                 errors.append("the deadline is already past")
+    if "techs" in settings:
+        from tutor.techs import TECHS
+        value = settings["techs"]
+        if (not isinstance(value, list) or not value
+                or any(t not in TECHS for t in value)):
+            errors.append("techs must be a non-empty list among: " + ", ".join(TECHS))
     for key, (low, high) in LIMITS.items():
         if key in settings:
             value = settings[key]

@@ -6,9 +6,13 @@ import random
 import subprocess
 from pathlib import Path
 
+from tutor import techs
 from tutor.blocks import find_blocks
 
-EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist"}
+EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist", "target", "out",
+                 ".venv", "venv", "env", "__pypackages__", "site-packages",
+                 "__pycache__", ".tox", ".mypy_cache", ".pytest_cache", ".gradle",
+                 ".idea", ".vscode", ".git"}
 EXCLUDED_NAMES = {"package-lock.json", "go.sum", ".gitignore"}
 EXCLUDED_PATTERNS = ["*.lock"]
 EXCLUDED_EXTS = {".md", ".markdown", ".txt", ".rst", ".json", ".csv", ".tsv",
@@ -38,7 +42,8 @@ def user_email(project: Path) -> str:
 
 
 def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
-    """0-based indices of the lines whose git author is `email`."""
+    """0-based indices of the lines whose git author is `email`, plus the lines
+    not committed yet (written in this working copy, so by the user)."""
     if not email:
         return set()
     try:
@@ -46,6 +51,12 @@ def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
     except (OSError, ValueError):
         return set()
     if r.returncode != 0:
+        if not has_commits(project):  # no commit yet: every line is uncommitted work
+            try:
+                text = (Path(project) / relpath).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                return set()
+            return set(range(len(text.splitlines())))
         return set()
     want = email.strip().lower()
     owned: set[int] = set()
@@ -55,7 +66,7 @@ def owned_lines(project: Path, relpath: str, email: str) -> set[int]:
     for line in r.stdout.splitlines():
         if line.startswith("\t"):  # content: end of the entry
             idx += 1
-            if not commit_zero and mail == want:
+            if commit_zero or mail == want:
                 owned.add(idx)
             continue
         parts = line.split(" ")
@@ -82,18 +93,60 @@ def _excluded(relpath: str) -> bool:
     return any(fnmatch.fnmatch(name, pat) for pat in EXCLUDED_PATTERNS)
 
 
+def has_commits(project: Path) -> bool:
+    try:
+        return _git(project, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
+    except (OSError, ValueError):
+        return False
+
+
+def _inside(project: Path, rel: str) -> bool:
+    """False for a symlink or a path that leads outside the project."""
+    path = Path(project) / rel
+    try:
+        if path.is_symlink():
+            return False
+        return path.resolve().is_relative_to(Path(project).resolve())
+    except OSError:
+        return False
+
+
+def list_files(project: Path) -> tuple[list[str], set[str]]:
+    """(tracked + untracked files not ignored by git, the untracked ones)."""
+    tracked = _git(project, "ls-files", "-z")
+    if tracked.returncode != 0:
+        return [], set()
+    others = _git(project, "ls-files", "-z", "--others", "--exclude-standard")
+    untracked = {f for f in others.stdout.split("\0") if f} if others.returncode == 0 else set()
+    files = {f for f in tracked.stdout.split("\0") if f} | untracked
+    return sorted(files), untracked
+
+
+def candidate_files(project: Path, cfg: dict,
+                    listing: tuple[list[str], set[str]] | None = None) -> list[str]:
+    """Files the daily test may pick from: chosen technologies, minus
+    .tutorignore; an untracked file must be of a known technology (no editor
+    backups or leftovers); never a symlink or a path outside the project."""
+    files, untracked = listing if listing is not None else list_files(project)
+    patterns = techs.load_ignore(project)
+    chosen = techs.sanitize(cfg.get("techs"))
+    return [f for f in files
+            if not _excluded(f) and techs.allowed(f, chosen, patterns)
+            and (f not in untracked or techs.tech_of(f))
+            and _inside(project, f)]
+
+
 def pick_block(project: Path, rng: random.Random, cfg: dict):
     if not is_git_repo(project):
         return None
     email = user_email(project)
     if not email:
         return None
-    r = _git(project, "ls-files", "-z")
-    if r.returncode != 0:
-        return None
+    listing = list_files(project)
+    untracked = listing[1]
     min_l, max_l = cfg.get("min_lines", 5), cfg.get("max_lines", 15)
     candidates: list[tuple[str, int, int]] = []
-    for rel in sorted(f for f in r.stdout.split("\0") if f and not _excluded(f)):
+    for rel in candidate_files(project, cfg, listing):
         try:
             data = (Path(project) / rel).read_bytes()
         except OSError:
@@ -108,7 +161,8 @@ def pick_block(project: Path, rng: random.Random, cfg: dict):
         blocks = find_blocks(rel, lines, min_l, max_l)
         if not blocks:
             continue
-        owned = owned_lines(project, rel, email)
+        owned = (set(range(len(lines))) if rel in untracked
+                 else owned_lines(project, rel, email))
         if not owned:
             continue
         for s, e in sorted(blocks):
