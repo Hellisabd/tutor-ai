@@ -21,7 +21,7 @@ _BASH_WRITE = re.compile(
 )
 _PLUGIN_CMD = re.compile(
     r"/tutor:(?:(?:on|off|config|context|test|done|absent|status)"
-    r"|statusline(?:\s+--(?:remove|force))*)\s*")
+    r"|statusline(?:\s+--remove)?)\s*")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
@@ -82,7 +82,8 @@ def on_prompt(data: dict, now: datetime,
         return None, 0, ""  # plugin commands always go through
     message = _autostart(project, now, rng)
     prompt = str(data.get("prompt", ""))
-    if state.exchange_open(project, now):
+    if (not prompt.lstrip().startswith("/") and state.exchange_open(project, now)
+            and context.check(project)["status"] in ("missing", "empty")):
         return _exchange_reply(project, now, message, prompt)
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:
@@ -110,19 +111,19 @@ def on_prompt(data: dict, now: datetime,
 
 def _exchange_reply(project: Path, now: datetime, message: str,
                     prompt: str) -> Result:
-    """A reply in the guided context exchange: not counted in the quota, but
-    still refused during a running or failed test."""
+    """A reply in the first guided context exchange: not counted in the
+    quota, but still refused during a running or failed test."""
     allowed, reason = rewrite.ai_allowed(project, now, quota=False)
     if not allowed:
         return {"decision": "block",
                 "reason": (message + "\n\n" + reason).strip()}, 0, ""
-    state.count_exchange_reply(project, now)
+    state.count_exchange_reply(project)
     state.log(project, "prompt_exchange", length=len(prompt), text=prompt[:80])
     return {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
         "additionalContext": (
-            "tutor-ai: this reply belongs to the guided context exchange and "
-            "is not counted in the daily quota. Stay on the project context "
+            "tutor-ai: this reply belongs to the first guided context exchange "
+            "and is not counted in the daily quota. Stay on the project context "
             "(see the guide); for any other help, say that the exchange must "
             "be finished first.")}}, 0, ""
 
@@ -155,7 +156,6 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
     tool_input = data.get("tool_input") or {}
     if name in ("Edit", "Write") and _is_context_file(project, tool_input):
         state.log(project, "context_written", tool=name)
-        state.close_exchange(project, now)
         return None, 0, ""  # the only file the tutor may write
     if name in _WRITE_TOOLS:
         return _deny("tutor-ai: the AI does not modify your code. Write it "

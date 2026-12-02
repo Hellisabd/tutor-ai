@@ -242,8 +242,7 @@ class TestHooksFixes(HooksBase):
 class TestQuotaCounting(HooksBase):
     def test_plugin_commands_with_options_not_counted(self):
         self.activate()
-        for prompt in ("/tutor:statusline --remove", "/tutor:statusline --force",
-                       "/tutor:status", " /tutor:context "):
+        for prompt in ("/tutor:statusline --remove", "/tutor:status", " /tutor:context "):
             out, _, _ = hooks.on_prompt(dict(self.data, prompt=prompt), MORNING)
             self.assertIsNone(out, prompt)
         self.assertEqual(self.day(MORNING)["prompts"], 0)
@@ -251,16 +250,21 @@ class TestQuotaCounting(HooksBase):
         hooks.on_prompt(dict(self.data, prompt="/init"), MORNING)
         self.assertEqual(self.day(MORNING)["prompts"], 2)
 
-    def test_exchange_replies_not_counted_until_context_written(self):
+    def test_first_exchange_not_counted_until_context_written(self):
         self.activate()
-        state.open_exchange(self.proj, MORNING)
+        self.assertTrue(state.open_exchange(self.proj, MORNING))
         out, _, _ = hooks.on_prompt(dict(self.data, prompt="it is a web server"), MORNING)
         self.assertIn("not counted", out["hookSpecificOutput"]["additionalContext"])
-        self.assertEqual(self.day(MORNING)["prompts"], 0)
-        hooks.on_pre_tool(dict(self.data, tool_name="Write", tool_input={
-            "file_path": str(self.proj / "TUTOR.md")}), MORNING)
+        hooks.on_prompt(dict(self.data, prompt="/init"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 1)  # slash commands count
+        (self.proj / "TUTOR.md").write_text("## Subject\nA web server.\n", encoding="utf-8")
         hooks.on_prompt(dict(self.data, prompt="now help me"), MORNING)
-        self.assertEqual(self.day(MORNING)["prompts"], 1)
+        self.assertEqual(self.day(MORNING)["prompts"], 2)
+
+    def test_exchange_only_once_per_project(self):
+        self.activate()
+        self.assertTrue(state.open_exchange(self.proj, MORNING))
+        self.assertFalse(state.open_exchange(self.proj, MORNING))
 
     def test_exchange_ignores_quota_but_not_failed_test(self):
         self.activate()
@@ -288,15 +292,19 @@ class TestQuotaCounting(HooksBase):
         hooks.on_prompt(dict(self.data, prompt="r"), MORNING)
         self.assertEqual(self.day(MORNING)["prompts"], 1)
 
-    def test_guide_cli_opens_exchange_only_when_active(self):
+    def test_guide_cli_opens_exchange_only_when_active_without_context(self):
         import sys
         cli = [sys.executable, str(ROOT / "scripts" / "tutor.py"), "context", "--guide",
                "--project", str(self.proj)]
         subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
-        self.assertNotIn("exchange", self.day(datetime.now()))
+        self.assertIsNone(state.load_exchange(self.proj))
         self.activate()
+        (self.proj / "TUTOR.md").write_text("## Subject\nA web server.\n", encoding="utf-8")
         subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
-        self.assertIn("exchange", self.day(datetime.now()))
+        self.assertIsNone(state.load_exchange(self.proj))
+        (self.proj / "TUTOR.md").unlink()
+        subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
+        self.assertIsNotNone(state.load_exchange(self.proj))
 
 
 if __name__ == "__main__":
