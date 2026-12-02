@@ -99,6 +99,7 @@ Which code can be picked:
 - **Logical blocks**: a function or loop body (braces), an indented block (Python, YAML), a paragraph (shell, Makefile), or for a Dockerfile a run of whole instructions inside a stage, blank lines and comments not counted, a multi-line instruction never cut.
 
 - Pass: at least 80% similarity with the original, within 30 minutes. The score is the best of three comparisons: line by line; token by token (spacing, line breaks, comments and quote style ignored); and token by token with the variables the block assigns replaced by their order of appearance (a consistent renaming of those variables does not count; keywords, functions, attributes and names from outside the block are never renamed). A test started before midnight can be finished after it.
+- History: a block you passed is never deleted again, nor a block that mostly repeats its lines. A block you failed comes back at the next test, as long as it is still in its file (it is found by its content, even if the code around it moved; if you changed it, it is dropped). `/tutor:status` shows how many blocks passed and how many are waiting. The history lives in `~/.tutor/<id>/history.json`, started from your past tests.
 - Retry as often as you want: `/tutor:done` scores your current rewrite; below 80% the test keeps running and tells you how much time is left. Each attempt is logged.
 - Fail: time is up without a passing attempt. The AI is blocked until midnight.
 - During the test, the AI is refused, except for the `/tutor:*` commands.

@@ -13,7 +13,7 @@ import os
 import random
 from datetime import datetime
 
-from tutor import authorship, context, hooks, indicator, rewrite, state, techs
+from tutor import authorship, context, history, hooks, indicator, rewrite, state, techs
 
 
 _STATUS = {"running": "running", "passed": "passed", "failed": "failed",
@@ -221,6 +221,11 @@ def _cmd_status(project: Path) -> int:
         info = rewrite.running_info(project, test, now)
         print("  " + info[:1].upper() + info[1:] + ".")
     print(f"AI blocked: {'yes' if day.get('blocked') else 'no'}.")
+    blocks = history.load(project)
+    passed = sum(b.get("status") == history.PASSED for b in blocks)
+    retest = sum(b.get("status") == history.FAILED for b in blocks)
+    print(f"Blocks tested: {passed} passed (never deleted again), "
+          f"{retest} failed (given again at the next test).")
     print(f"Project context ({context.FILENAME}): "
           f"{_CONTEXT_STATUS[context.check(project)['status']]}.")
     for line in _describe(project, now.date()):
