@@ -209,7 +209,8 @@ def _cmd_status(project: Path) -> int:
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
     used = day.get("prompts", 0)
-    test = day.get("test")
+    running = state.find_running_test(project, now)
+    test = running[2] if running else day.get("test")
     print(f"Quota: {used}/{cfg['quota']} prompts used, "
           f"{max(cfg['quota'] - used, 0)} left.")
     label = _STATUS.get(test["status"], test["status"]) if test else _STATUS["none"]

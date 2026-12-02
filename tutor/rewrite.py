@@ -35,20 +35,13 @@ def _elapsed_min(test: dict, now: datetime) -> float:
     return (now - started).total_seconds() / 60.0
 
 
-def _find_running(project: Path, now: datetime):
-    """(date, day, test) of the running test, today or one started yesterday
-    (a test can cross midnight); None when there is none."""
-    for when in (now.date(), now.date() - timedelta(days=1)):
-        day = state.load_day(project, when)
-        test = day.get("test")
-        if test and test.get("status") == "running":
-            return when, day, test
-    return None
-
-
-def _block_today(project: Path, now: datetime, test_day) -> None:
-    """A test started yesterday and failed after midnight blocks today too."""
-    if test_day != now.date():
+def _block_today(project: Path, now: datetime, test_day, test: dict) -> None:
+    """A test started yesterday whose time ran out after midnight blocks
+    today too (one whose time ran out yesterday only blocks yesterday)."""
+    limit = state.load_config(project)["time_limit_min"]
+    end = datetime.fromisoformat(test["started_at"]) + timedelta(minutes=limit)
+    midnight = datetime.combine(now.date(), datetime.min.time())
+    if test_day != now.date() and end > midnight:
         today = state.load_day(project, now.date())
         today["blocked"] = True
         state.save_day(project, now.date(), today)
@@ -85,6 +78,8 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
         return "Absence declared today: no rewrite test."
     if day.get("test"):
         return "A rewrite test already exists today."
+    if state.find_running_test(project, now):
+        return "Yesterday's rewrite test is still running: finish it with /tutor:done."
     left = state.days_left(project, today)
     if left is not None and left < 0:
         return "Project deadline passed: no more rewrite tests."
@@ -124,7 +119,7 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
 
 
 def finish_test(project: Path, now: datetime) -> str:
-    found = _find_running(project, now)
+    found = state.find_running_test(project, now)
     if not found:
         return "No rewrite test running today."
     today, day, test = found
@@ -164,7 +159,7 @@ def finish_test(project: Path, now: datetime) -> str:
     day["test"] = test
     state.save_day(project, today, day)
     if not passed:
-        _block_today(project, now, today)
+        _block_today(project, now, today, test)
     state.log(project, "test_finished", status=test["status"], score=score,
               duration_min=duration, attempts=len(attempts))
     if passed:
@@ -176,12 +171,20 @@ def finish_test(project: Path, now: datetime) -> str:
 
 
 def declare_absent(project: Path, now: datetime) -> str:
+    found = state.find_running_test(project, now)
+    if found and _elapsed_min(found[2], now) > state.load_config(project)["time_limit_min"]:
+        ai_allowed(project, now)  # time is up: the test fails, no absence
+        return ("The test time is up: the test failed and the AI is blocked "
+                "until midnight. An absence cannot cancel it." + _backup_note(found[2]))
+    if found and found[2].get("attempts"):
+        return ("You already made attempts on the running test: it keeps running. "
+                "Finish it with /tutor:done before the time is up.")
+    if found and found[0] != now.date():
+        return ("Yesterday's rewrite test is still running: finish it with "
+                "/tutor:done before the time is up.")
     today = now.date()
     day = state.load_day(project, today)
     test = day.get("test")
-    if test and test.get("status") == "running" and test.get("attempts"):
-        return ("You already made attempts on today's test: it keeps running. "
-                "Finish it with /tutor:done before the time is up.")
     day["bypass"] = True
     restored = False
     restore_failed = False
@@ -215,7 +218,7 @@ def declare_absent(project: Path, now: datetime) -> str:
 
 
 def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, str]:
-    found = _find_running(project, now)
+    found = state.find_running_test(project, now)
     cfg = state.load_config(project)
     if found:
         today, day, test = found
@@ -224,7 +227,7 @@ def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, 
             test["status"] = "failed"
             day["blocked"] = True
             state.save_day(project, today, day)
-            _block_today(project, now, today)
+            _block_today(project, now, today, test)
             state.log(project, "test_finished", status="failed",
                       reason="timeout")
             return False, ("Time limit exceeded: test failed, the AI is "

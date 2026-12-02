@@ -251,7 +251,21 @@ class TestRewriteFixes(RewriteBase):
         msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=32))
         self.assertIn("failure", msg)
         self.assertIn("blocked", msg)
-        self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=3))[0])
+        self.assertFalse(rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=33))[0])
+
+    def test_absence_after_time_is_up_fails_the_test(self):
+        self.start()
+        msg = rewrite.declare_absent(self.proj, T0 + timedelta(minutes=45))
+        self.assertIn("failed", msg)
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "failed")
+        self.assertTrue(day["blocked"])
+
+    def test_yesterday_afternoon_timeout_does_not_block_today(self):
+        self.start()  # T0, time limit 30 min, never finished
+        tomorrow = T0 + timedelta(days=1)
+        rewrite.ai_allowed(self.proj, tomorrow.replace(hour=9))
+        self.assertFalse(state.load_day(self.proj, tomorrow.date())["blocked"])
 
     def test_pick_skips_non_utf8(self):
         (self.proj / "b.c").write_bytes(

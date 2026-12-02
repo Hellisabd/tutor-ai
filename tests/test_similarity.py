@@ -21,7 +21,8 @@ class TestSimilarity(unittest.TestCase):
         self.assertGreaterEqual(similarity.score(ORIG, rw, "a.py"), 0.95)
 
     def test_consistent_renaming_ignored(self):
-        rw = [l.replace("total", "acc").replace("item", "it") for l in ORIG]
+        import re
+        rw = [re.sub(r"\bitem\b", "it", l.replace("total", "acc")) for l in ORIG]
         self.assertEqual(similarity.score(ORIG, rw, "a.py"), 1.0)
 
     def test_quotes_unified_only_where_equivalent(self):
@@ -63,6 +64,20 @@ class TestSimilarity(unittest.TestCase):
         a = ["if x:\n", "    return y\n"]
         b = ["while x:\n", "    yield y\n"]
         self.assertLess(similarity.score(a, b, "a.py"), 0.8)
+
+    def test_outside_names_and_swaps_not_renamed(self):
+        self.assertLess(similarity.score(["return end - start\n"], ["return start - end\n"], "a.py"), 1.0)
+        self.assertLess(similarity.score(["return MAX\n"], ["return MIN\n"], "a.py"), 1.0)
+
+    def test_shell_length_is_not_a_comment(self):
+        a = ["n=${#arr[@]}; echo ok\n"]
+        b = ["n=${#arr[@]}; rm -rf /tmp/x\n"]
+        self.assertLess(similarity.score(a, b, "a.sh"), 1.0)
+
+    def test_multiline_strings(self):
+        a = ['    """a\n', '    # b c d\n', '    """\n', "    return 1\n"]
+        b = ['    """a\n', '    # zz\n', '    """\n', "    return 1\n"]
+        self.assertLess(similarity.score(a, b, "a.py"), 1.0)
 
     def test_dockerfile(self):
         a = ["RUN apt-get update && \\\n", "    apt-get install -y nginx\n"]

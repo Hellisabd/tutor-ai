@@ -23,7 +23,8 @@ _SLASH_COMMENTS = {"C", "C++", "Java", "JavaScript", "TypeScript", "Go", "Rust",
 _SAME_QUOTES = {"Python", "JavaScript", "TypeScript", "YAML"}
 # Languages whose names are commands or keywords more than variables: no renaming.
 _NO_RENAME = {"Shell", "Makefile", "Docker", "YAML"}
-_STRING = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+_STRING = (r'"""[\s\S]*?"""|' r"'''[\s\S]*?'''|`[^`]*`|"
+           r'"(?:\\.|[^"\\\n])*"|' r"'(?:\\.|[^'\\\n])*'")
 _OTHER = r"->|[A-Za-z_]\w*|\d+(?:\.\d+)?|\S"
 _NAME = re.compile(r"[A-Za-z_]\w*\Z")
 # Words kept as they are when names are replaced: renaming them changes the code.
@@ -46,7 +47,7 @@ def _token_re(tech: str | None) -> "re.Pattern[str]":
     if tech in _SLASH_COMMENTS:
         comments += [r"/\*.*?\*/", r"//[^\n]*"]
     if tech in _HASH_COMMENTS:
-        comments.append(r"#[^\n]*")
+        comments.append(r"(?:(?<=\s)|(?<![\s\S]))#[^\n]*")  # not ${#x} or $#
     comment = "|".join(comments) or r"(?!x)x"
     return re.compile(rf"(?P<s>{_STRING})|(?P<c>{comment})|(?P<o>{_OTHER})", re.S)
 
@@ -67,17 +68,36 @@ def tokens(lines: list[str], relpath: str = "") -> list[str]:
     return out
 
 
+def _bound(toks: list[str]) -> set[str]:
+    """Names the block itself binds: assigned (`x =`, `x +=`, not `x ==`) or
+    loop variables (`for x`). Only these may be renamed."""
+    names = set()
+    for i, tok in enumerate(toks):
+        if not _NAME.match(tok) or tok in _KEYWORDS:
+            continue
+        prev = toks[i - 1] if i else ""
+        nxt = toks[i + 1:i + 3]
+        if prev in (".", "->"):
+            continue
+        if nxt[:1] == ["="] and nxt[1:2] != ["="]:
+            names.add(tok)
+        elif len(nxt) == 2 and nxt[0] in "+-*/%|&^" and nxt[1] == "=":
+            names.add(tok)
+        elif prev == "for":
+            names.add(tok)
+    return names
+
+
 def renamed(toks: list[str]) -> list[str]:
-    """Local names replaced by their order of first appearance. Kept as they
-    are: keywords, attributes (after `.` or `->`) and called names (before
-    `(`), since changing those changes what the code does."""
+    """Names the block binds replaced by their order of first appearance.
+    Everything else (keywords, attributes, called functions, names coming
+    from outside the block) is kept: changing it changes what the code does."""
+    bound = _bound(toks)
     seen: dict[str, str] = {}
     out = []
     for i, tok in enumerate(toks):
         prev = toks[i - 1] if i else ""
-        nxt = toks[i + 1] if i + 1 < len(toks) else ""
-        if (_NAME.match(tok) and tok not in _KEYWORDS and prev not in (".", "->")
-                and nxt != "("):
+        if tok in bound and prev not in (".", "->"):
             tok = seen.setdefault(tok, f"_n{len(seen)}")
         out.append(tok)
     return out
