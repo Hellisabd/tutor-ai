@@ -98,7 +98,7 @@ The **first** time the context is built, your replies are **not counted** in the
 | `/tutor:update` | Updates the plugin to its latest version; then type `/reload-plugins` to load it (settings, quota, test and context are kept) |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
-| `/tutor:done` | Finishes the running test and scores it |
+| `/tutor:done` | Scores your rewrite; below the threshold Claude checks whether it does the same thing as the original, and if not you can retry until the time is up |
 | `/tutor:absent` | Declares an absence: no test today (a failure already recorded still counts) |
 | `/tutor:status` | Quota, test status and time before it, block, project context and today's journal |
 | `/tutor:statusline` | Shows a live counter in the Claude Code status line (`--remove` to take it away) |
@@ -145,7 +145,8 @@ Which code can be picked:
 
 - Pass: at least 80% similarity with the original, within 30 minutes. The score is the best of three comparisons: line by line; token by token (spacing, line breaks, comments and quote style ignored); and token by token with the variables the block assigns replaced by their order of appearance (a consistent renaming of those variables does not count; keywords, functions, attributes and names from outside the block are never renamed). A test started before midnight can be finished after it.
 - History: a block you passed is never deleted again, nor a block that mostly repeats its lines. A block you failed comes back at the next test, as long as it is still in its file (it is found by its content, even if the code around it moved; if you changed it, it is dropped). `/tutor:status` shows how many blocks passed and how many are waiting. The history lives in `~/.tutor/<id>/history.json`, started from your past tests.
-- Retry as often as you want: `/tutor:done` scores your current rewrite; below 80% the test keeps running and tells you how much time is left. Each attempt is logged.
+- Retry as often as you want: `/tutor:done` is the only command. It scores your current rewrite; at 80% or more the test passes. Below that, Claude checks the behaviour (next point); if it differs, the test keeps running and tells you how much time is left. Each attempt is logged, with Claude's verdict.
+- Behaviour check: below 80%, `/tutor:done` hands both blocks to Claude, which records `pass` or `fail` with one sentence. Same behaviour means same results, side effects and error handling for the inputs the code can receive; names, formatting and another way of writing the same logic do not matter; when in doubt, it fails. On a fail, Claude only says what differs in general terms, never the missing code. While Claude checks, the AI stays blocked. Without a verdict within 15 minutes, the attempt counts as failed. A fail after the time is up fails the test. Like the rest, it works on the honor system: the original block is in the command output Claude receives, and the verdict is a CLI command (`tutor.py verdict pass|fail --reason ...`) that you could run yourself; every verdict is logged.
 - Fail: time is up without a passing attempt. The AI is blocked until midnight.
 - During the test, the AI is refused, except for the `/tutor:*` commands.
 
@@ -177,7 +178,7 @@ The plugin works on the honor system: a `git checkout` of the deleted block, cha
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `absent`, `status`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `absent`, `status`, `update`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

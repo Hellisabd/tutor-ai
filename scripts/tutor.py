@@ -16,7 +16,7 @@ from datetime import datetime
 from tutor import authorship, context, history, hooks, indicator, rewrite, state, techs
 
 
-_STATUS = {"running": "running", "passed": "passed", "failed": "failed",
+_STATUS = {"running": "running", "review": "under review by Claude", "passed": "passed", "failed": "failed",
            "skipped": "skipped", "cancelled": "cancelled", "none": "not started yet"}
 
 
@@ -229,7 +229,8 @@ def _cmd_status(project: Path) -> int:
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
     used = day.get("prompts", 0)
-    running = state.find_running_test(project, now)
+    running = (state.find_running_test(project, now)
+               or state.find_running_test(project, now, "review"))
     test = running[2] if running else day.get("test")
     print(f"Quota: {used}/{cfg['quota']} prompts used, "
           f"{max(cfg['quota'] - used, 0)} left.")
@@ -296,9 +297,11 @@ def _cmd_statusline(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
-                                            "techs", "test", "done", "absent", "status",
+                                            "techs", "test", "done", "verdict", "absent", "status",
                                             "update", "hook"])
-    parser.add_argument("name", nargs="?", help="hook name (session-start|prompt|pre-tool)")
+    parser.add_argument("name", nargs="?",
+                        help="hook name (session-start|prompt|pre-tool), or pass|fail for verdict")
+    parser.add_argument("--reason", default="", help="verdict: one sentence explaining it")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
     parser.add_argument("--max-lines", dest="max_lines", type=int)
@@ -358,6 +361,11 @@ def main(argv: list[str] | None = None) -> int:
         print(rewrite.start_test(project, now, random.Random()))
     elif args.command == "done":
         print(rewrite.finish_test(project, now))
+    elif args.command == "verdict":
+        if args.name not in ("pass", "fail") or not args.reason.strip():
+            print("tutor-ai: usage: verdict pass|fail --reason \"one sentence\".")
+            return 1
+        print(rewrite.give_verdict(project, now, args.name, args.reason))
     else:
         print(rewrite.declare_absent(project, now))
     return 0
