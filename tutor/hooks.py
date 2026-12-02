@@ -19,7 +19,10 @@ _BASH_WRITE = re.compile(
     r"(?:^|[\s;&|(])(?:tee|cp|mv|rm|dd|patch|truncate)(?:\s|$)"
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
-_PLUGIN_CMD = re.compile(r"/tutor:(on|off|config|context|statusline|test|done|absent|status)\s*")
+_PLUGIN_CMD = re.compile(
+    r"/tutor:(?:(?:on|off|config|context|test|done|absent|status)"
+    r"|statusline(?:\s+--remove)?)\s*")
+_SLASH_CMD = re.compile(r"/[\w:.-]+(?:\s|$)")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
@@ -79,6 +82,9 @@ def on_prompt(data: dict, now: datetime,
     if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
         return None, 0, ""  # plugin commands always go through
     message = _autostart(project, now, rng)
+    prompt = str(data.get("prompt", ""))
+    if not _SLASH_CMD.match(prompt.strip()) and _in_first_exchange(project, now):
+        return _exchange_reply(project, now, message, prompt)
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:
         return {"decision": "block",
@@ -86,7 +92,6 @@ def on_prompt(data: dict, now: datetime,
     day = state.load_day(project, now.date())
     day["prompts"] = day.get("prompts", 0) + 1
     state.save_day(project, now.date(), day)
-    prompt = str(data.get("prompt", ""))
     state.log(project, "prompt", length=len(prompt), text=prompt[:80])
     quota = state.load_config(project)["quota"]
     remaining = max(quota - day["prompts"], 0)
@@ -102,6 +107,37 @@ def on_prompt(data: dict, now: datetime,
     elif remaining == 0:
         out["systemMessage"] = "tutor-ai: this was your last prompt today."
     return out, 0, ""
+
+
+def _in_first_exchange(project: Path, now: datetime) -> bool:
+    """True while the first context exchange gives free replies: open, the
+    context not written yet, and the day's quota not used up."""
+    if not state.exchange_open(project, now):
+        return False
+    if context.check(project)["status"] not in ("missing", "empty"):
+        state.finish_exchange(project)  # written once: never free again
+        return False
+    used = state.load_day(project, now.date()).get("prompts", 0)
+    return used < state.load_config(project)["quota"]
+
+
+def _exchange_reply(project: Path, now: datetime, message: str,
+                    prompt: str) -> Result:
+    """A reply in the first guided context exchange: not counted in the
+    quota, but still refused during a running or failed test."""
+    allowed, reason = rewrite.ai_allowed(project, now, quota=False)
+    if not allowed:
+        return {"decision": "block",
+                "reason": (message + "\n\n" + reason).strip()}, 0, ""
+    state.count_exchange_reply(project)
+    state.log(project, "prompt_exchange", length=len(prompt), text=prompt[:80])
+    return {"hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": (
+            "tutor-ai: this reply belongs to the first guided context exchange "
+            "and is not counted in the daily quota. Stay on the project context "
+            "(see the guide); for any other help, say that the exchange must "
+            "be finished first.")}}, 0, ""
 
 
 def _is_context_file(project: Path, tool_input: dict) -> bool:

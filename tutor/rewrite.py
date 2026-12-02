@@ -182,7 +182,7 @@ def declare_absent(project: Path, now: datetime) -> str:
     return "Absence declared: no rewrite test today."
 
 
-def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
+def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, str]:
     today = now.date()
     day = state.load_day(project, today)
     cfg = state.load_config(project)
@@ -202,6 +202,6 @@ def ai_allowed(project: Path, now: datetime) -> tuple[bool, str]:
                        "before using the AI.")
     if day.get("blocked"):
         return False, "The AI is blocked until midnight (failed test)."
-    if day.get("prompts", 0) >= cfg["quota"]:
+    if quota and day.get("prompts", 0) >= cfg["quota"]:
         return False, (f"Daily quota of {cfg['quota']} prompts reached.")
     return True, ""

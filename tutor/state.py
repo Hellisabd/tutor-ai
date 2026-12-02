@@ -176,3 +176,65 @@ def log(project: Path, event: str, **fields) -> None:
     path = _project_dir(project) / "journal.jsonl"
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+
+# First guided context exchange (/tutor:on step 5 or /tutor:context, while the
+# project has no context yet): the student's replies are not counted in the
+# quota. Once per project, for at most EXCHANGE_MINUTES and
+# EXCHANGE_MAX_REPLIES replies; it ends as soon as TUTOR.md is written
+# (checked by the hook). Stored per project, not per day.
+EXCHANGE_MINUTES = 45
+EXCHANGE_MAX_REPLIES = 20
+
+
+def _exchange_path(project: Path) -> Path:
+    return _project_dir(project) / "exchange.json"
+
+
+def load_exchange(project: Path) -> dict | None:
+    try:
+        data = json.loads(_exchange_path(project).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def open_exchange(project: Path, now: datetime) -> bool:
+    """Open the free first exchange; False if it was already used."""
+    if _exchange_path(project).exists():
+        return False
+    _exchange_path(project).write_text(json.dumps(
+        {"opened": now.isoformat(timespec="seconds"), "replies": 0}), encoding="utf-8")
+    log(project, "exchange_opened")
+    return True
+
+
+def exchange_open(project: Path, now: datetime) -> bool:
+    ex = load_exchange(project)
+    if not ex:
+        return False
+    try:
+        opened = datetime.fromisoformat(str(ex.get("opened")))
+        replies = int(ex.get("replies", 0))
+    except (TypeError, ValueError):
+        return False
+    if ex.get("finished"):
+        return False
+    elapsed = (now - opened).total_seconds() / 60
+    return 0 <= elapsed <= EXCHANGE_MINUTES and replies < EXCHANGE_MAX_REPLIES
+
+
+def finish_exchange(project: Path) -> None:
+    ex = load_exchange(project)
+    if ex is not None and not ex.get("finished"):
+        ex["finished"] = True
+        _exchange_path(project).write_text(json.dumps(ex), encoding="utf-8")
+        log(project, "exchange_finished")
+
+
+def count_exchange_reply(project: Path) -> None:
+    ex = load_exchange(project)
+    if ex is not None:
+        ex["replies"] = int(ex.get("replies", 0)) + 1
+        _exchange_path(project).write_text(json.dumps(ex), encoding="utf-8")

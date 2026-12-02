@@ -260,6 +260,11 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_techs(project)
     if args.command == "context":
         if args.guide:
+            now = datetime.now()
+            if (state.is_active(project)
+                    and context.check(project)["status"] in ("missing", "empty")
+                    and rewrite.ai_allowed(project, now)[0]):
+                state.open_exchange(project, now)
             print(context.guide())
             return 0
         return _cmd_context(project)

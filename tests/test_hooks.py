@@ -239,5 +239,87 @@ class TestHooksFixes(HooksBase):
         self.assertTrue(hooks.bash_writes('echo "x" > a.c'))
 
 
+class TestQuotaCounting(HooksBase):
+    def test_plugin_commands_with_options_not_counted(self):
+        self.activate()
+        for prompt in ("/tutor:statusline --remove", "/tutor:status", " /tutor:context "):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=prompt), MORNING)
+            self.assertIsNone(out, prompt)
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
+        hooks.on_prompt(dict(self.data, prompt="/tutor:statusline explain docker"), MORNING)
+        hooks.on_prompt(dict(self.data, prompt="/init"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 2)
+
+    def test_first_exchange_not_counted_until_context_written(self):
+        self.activate()
+        self.assertTrue(state.open_exchange(self.proj, MORNING))
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="it is a web server"), MORNING)
+        self.assertIn("not counted", out["hookSpecificOutput"]["additionalContext"])
+        hooks.on_prompt(dict(self.data, prompt="/init"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 1)  # slash commands count
+        (self.proj / "TUTOR.md").write_text("## Subject\nA web server.\n", encoding="utf-8")
+        hooks.on_prompt(dict(self.data, prompt="now help me"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 2)
+        (self.proj / "TUTOR.md").unlink()  # deleting it does not reopen it
+        hooks.on_prompt(dict(self.data, prompt="/src/main.c holds the loop"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 3)
+
+    def test_path_answer_is_not_a_command(self):
+        self.activate()
+        state.open_exchange(self.proj, MORNING)
+        hooks.on_prompt(dict(self.data, prompt="/src/main.c holds the loop"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
+
+    def test_exchange_only_once_per_project(self):
+        self.activate()
+        self.assertTrue(state.open_exchange(self.proj, MORNING))
+        self.assertFalse(state.open_exchange(self.proj, MORNING))
+
+    def test_exchange_needs_quota_left_and_no_failed_test(self):
+        self.activate()
+        day = self.day(MORNING)
+        day["prompts"] = 10
+        state.save_day(self.proj, MORNING.date(), day)
+        state.open_exchange(self.proj, MORNING)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
+        self.assertEqual(out["decision"], "block")  # quota used up: not free
+        day = self.day(MORNING)
+        day["prompts"] = 3
+        state.save_day(self.proj, MORNING.date(), day)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
+        self.assertNotIn("decision", out)
+        day = self.day(MORNING)
+        day["blocked"] = True
+        state.save_day(self.proj, MORNING.date(), day)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="answer"), MORNING)
+        self.assertEqual(out["decision"], "block")
+
+    def test_exchange_limits(self):
+        from datetime import timedelta
+        self.activate()
+        state.open_exchange(self.proj, MORNING)
+        later = MORNING + timedelta(minutes=state.EXCHANGE_MINUTES + 1)
+        self.assertFalse(state.exchange_open(self.proj, later))
+        for _ in range(state.EXCHANGE_MAX_REPLIES):
+            hooks.on_prompt(dict(self.data, prompt="r"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 0)
+        hooks.on_prompt(dict(self.data, prompt="r"), MORNING)
+        self.assertEqual(self.day(MORNING)["prompts"], 1)
+
+    def test_guide_cli_opens_exchange_only_when_active_without_context(self):
+        import sys
+        cli = [sys.executable, str(ROOT / "scripts" / "tutor.py"), "context", "--guide",
+               "--project", str(self.proj)]
+        subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
+        self.assertIsNone(state.load_exchange(self.proj))
+        self.activate()
+        (self.proj / "TUTOR.md").write_text("## Subject\nA web server.\n", encoding="utf-8")
+        subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
+        self.assertIsNone(state.load_exchange(self.proj))
+        (self.proj / "TUTOR.md").unlink()
+        subprocess.run(cli, capture_output=True, check=True, env=dict(os.environ))
+        self.assertIsNotNone(state.load_exchange(self.proj))
+
+
 if __name__ == "__main__":
     unittest.main()
