@@ -187,7 +187,8 @@ def pop_notice() -> str:
         path = state.home() / NOTICE
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("root") != str(PLUGIN_ROOT):
-            if not isinstance(data, dict):
+            # kept for the session still on the old copy, for a day at most
+            if not isinstance(data, dict) or time.time() - path.stat().st_mtime > 86400:
                 path.unlink()
             return ""
         path.unlink()
