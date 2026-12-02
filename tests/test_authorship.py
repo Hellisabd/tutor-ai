@@ -7,6 +7,21 @@ from pathlib import Path
 from tutor import authorship
 from tutor.state import load_config
 
+_HOME = None
+
+
+def setUpModule():  # never read or migrate the developer's real ~/.tutor
+    import os
+    global _HOME
+    _HOME = tempfile.TemporaryDirectory()
+    os.environ["TUTOR_HOME"] = _HOME.name
+
+
+def tearDownModule():
+    import os
+    os.environ.pop("TUTOR_HOME", None)
+    _HOME.cleanup()
+
 C_CODE = """int main(void)
 {
     int a = 1;

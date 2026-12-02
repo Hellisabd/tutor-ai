@@ -183,7 +183,7 @@ def _cmd_status(project: Path) -> int:
 
 
 def _cmd_techs(project: Path) -> int:
-    files, _ = authorship.list_files(project) if authorship.is_git_repo(project) else ([], set())
+    files = authorship.candidate_files(project, {}) if authorship.is_git_repo(project) else []
     found = techs.count(files)
     if not found:
         print("No known technology found in this project.")

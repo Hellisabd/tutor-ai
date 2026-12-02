@@ -8,13 +8,14 @@ from __future__ import annotations
 import fnmatch
 from pathlib import Path
 
+from tutor.blocks import is_dockerfile
+
 IGNORE_FILE = ".tutorignore"
 
 # name -> (extensions, file name patterns)
 TECHS: dict[str, tuple[set[str], list[str]]] = {
-    "Docker": (set(), ["Dockerfile", "Dockerfile.*", "*.dockerfile", "Containerfile",
-                       "docker-compose*.yml", "docker-compose*.yaml",
-                       "compose.yml", "compose.yaml"]),
+    "Docker": (set(), ["docker-compose*.yml", "docker-compose*.yaml",
+                       "compose.yml", "compose.yaml"]),  # + Dockerfiles, see tech_of
     "Shell": ({".sh", ".bash", ".zsh"}, []),
     "Makefile": ({".mk"}, ["Makefile", "makefile", "GNUmakefile"]),
     "C": ({".c", ".h"}, []),
@@ -36,8 +37,10 @@ TECHS: dict[str, tuple[set[str], list[str]]] = {
 def tech_of(relpath: str) -> str | None:
     """The technology of a file, or None. Name patterns win over extensions."""
     name = relpath.rsplit("/", 1)[-1]
+    if is_dockerfile(name):
+        return "Docker"
     for tech, (_, patterns) in TECHS.items():
-        if any(fnmatch.fnmatchcase(name, pat) for pat in patterns):
+        if any(fnmatch.fnmatch(name.lower(), pat.lower()) for pat in patterns):
             return tech
     suffix = Path(name).suffix.lower()
     for tech, (exts, _) in TECHS.items():

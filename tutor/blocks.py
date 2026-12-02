@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 BRACE_EXT = {".c", ".h", ".cpp", ".hpp", ".cc", ".js", ".ts", ".jsx", ".tsx",
              ".go", ".rs", ".java", ".cs", ".php", ".swift", ".kt"}
@@ -88,31 +89,49 @@ def _paragraph_blocks(lines: list[str]) -> list[tuple[int, int]]:
     return out
 
 
+_HEREDOC = re.compile(r"<<(-?)['\"]?([A-Za-z_][A-Za-z0-9_]*)")
+
+
 def is_dockerfile(filename: str) -> bool:
-    name = os.path.basename(filename)
-    return (name in ("Dockerfile", "Containerfile") or name.startswith("Dockerfile.")
-            or name.lower().endswith(".dockerfile"))
+    name = os.path.basename(filename).lower()
+    return (name in ("dockerfile", "containerfile") or name.startswith("dockerfile.")
+            or name.endswith(".dockerfile"))
 
 
 def _dockerfile_blocks(lines: list[str], min_lines: int,
                        max_lines: int) -> list[tuple[int, int]]:
     """Runs of whole instructions inside a stage (after its FROM line).
 
-    Blank lines and comments are skipped when counting, so a Dockerfile with a
-    blank line between instructions still has blocks; a multi-line instruction
-    (ending with a backslash) is never cut.
+    Blank lines and comments do not count toward the minimum, so a Dockerfile
+    with a blank line between instructions still has blocks; the maximum bounds
+    the lines actually deleted. A multi-line instruction (backslash
+    continuations, a heredoc) is never cut.
     """
     stages: list[list[tuple[int, int]]] = []  # instructions: [first line, last line + 1)
     i, n = 0, len(lines)
+
+    def skippable(k: int) -> bool:
+        text = lines[k].strip()
+        return not text or text.startswith("#")
+
     while i < n:
-        text = lines[i].strip()
-        if not text or text.startswith("#"):
+        if skippable(i):
             i += 1
             continue
+        text = lines[i].strip()
         start = i
+        heredoc = _HEREDOC.search(text)
+        # a continued line goes on through comments and blank lines (Dockerfile syntax)
         while lines[i].rstrip().endswith("\\") and i + 1 < n:
             i += 1
+            while i + 1 < n and skippable(i):
+                i += 1
         i += 1
+        if heredoc:  # RUN <<EOF ... EOF: the body belongs to the instruction
+            word = heredoc.group(2)
+            while i < n and lines[i].strip() != word:
+                i += 1
+            i = min(i + 1, n)
         if text.upper().startswith("FROM ") or text.upper() == "FROM":
             stages.append([])
         elif stages:
@@ -121,17 +140,18 @@ def _dockerfile_blocks(lines: list[str], min_lines: int,
             stages.append([(start, i)])
 
     def size(a: int, b: int) -> int:
-        return sum(1 for k in range(a, b) if lines[k].strip())
+        """Lines that count for the minimum: not blank, not a comment."""
+        return sum(1 for k in range(a, b) if not skippable(k))
 
     out: list[tuple[int, int]] = []
     for instr in stages:
         for s_idx in range(len(instr)):
             best = None
             for e_idx in range(s_idx, len(instr)):
-                count = size(instr[s_idx][0], instr[e_idx][1])
-                if count > max_lines:
+                a, b = instr[s_idx][0], instr[e_idx][1]
+                if b - a > max_lines:  # max_lines bounds the lines deleted
                     break
-                if count >= min_lines:
+                if size(a, b) >= min_lines:
                     best = (instr[s_idx][0], instr[e_idx][1])
             if best:
                 out.append(best)

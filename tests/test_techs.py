@@ -100,10 +100,44 @@ class TestDockerfileBlocks(unittest.TestCase):
         self.assertEqual(find_blocks("Dockerfile", lines, 5, 15), [])
 
 
+class TestReviewFixes(unittest.TestCase):
+    def test_comment_and_heredoc_never_cut(self):
+        lines = ["FROM a\n", "RUN apt-get update && \\\n", "    # tools\n",
+                 "    apt-get install -y curl\n", "RUN <<EOF\n", "echo 1\n", "echo 2\n",
+                 "EOF\n", "COPY a /a\n", "COPY b /b\n"]
+        blocks = find_blocks("Dockerfile", lines, 5, 15)
+        starts = {s for s, _ in blocks}
+        ends = {e for _, e in blocks}
+        self.assertTrue(blocks)
+        self.assertFalse(starts & {2, 3, 5, 6, 7})
+        self.assertFalse(ends & {2, 3, 4, 6, 7})
+
+    def test_max_bounds_deleted_lines_and_comments_do_not_count(self):
+        lines = ["FROM a\n"] + [x for i in range(12) for x in (f"RUN r{i}\n", "\n")]
+        for start, end in find_blocks("Dockerfile", lines, 5, 15):
+            self.assertLessEqual(end - start, 15)
+        commented = ["FROM a\n"] + [x for i in range(4) for x in ("# note\n", f"RUN r{i}\n")]
+        self.assertEqual(find_blocks("Dockerfile", commented, 5, 15), [])
+
+    def test_dockerfile_case_insensitive(self):
+        self.assertEqual(techs.tech_of("web.Dockerfile"), "Docker")
+        self.assertTrue(find_blocks("web.Dockerfile", ["FROM a\n"] + [f"RUN {i}\n" for i in range(6)], 5, 15))
+
+    def test_venv_excluded(self):
+        self.assertTrue(authorship._excluded("venv/lib/python3.12/site-packages/x.py"))
+        self.assertTrue(authorship._excluded(".venv/bin/activate.py"))
+
+
 class TestPick(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        from unittest import mock
+        home = tempfile.TemporaryDirectory()  # outside the repository under test
+        self.addCleanup(home.cleanup)
+        patch = mock.patch.dict(os.environ, {"TUTOR_HOME": home.name})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.p = Path(self._tmp.name)
         git(self.p, "init", "-q")
         git(self.p, "config", "user.email", "me@example.com")

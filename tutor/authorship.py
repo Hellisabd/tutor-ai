@@ -9,7 +9,10 @@ from pathlib import Path
 from tutor import techs
 from tutor.blocks import find_blocks
 
-EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist"}
+EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist", "target", "out",
+                 ".venv", "venv", "env", "__pypackages__", "site-packages",
+                 "__pycache__", ".tox", ".mypy_cache", ".pytest_cache", ".gradle",
+                 ".idea", ".vscode", ".git"}
 EXCLUDED_NAMES = {"package-lock.json", "go.sum", ".gitignore"}
 EXCLUDED_PATTERNS = ["*.lock"]
 EXCLUDED_EXTS = {".md", ".markdown", ".txt", ".rst", ".json", ".csv", ".tsv",

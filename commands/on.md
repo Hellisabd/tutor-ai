@@ -16,7 +16,7 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
 
 1. If the status above says "Project: configured.", run with Bash:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" on --project "${CLAUDE_PROJECT_DIR}"`
-   then display its result as is. If it shows "Technologies tested: all", ask the questions
+   then display its result as is. If the "Project status" above shows "Technologies tested: all", ask the questions
    of step 2b, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" config --project "${CLAUDE_PROJECT_DIR}" --techs A,B`,
    display its result. Then go to step 5.
 
