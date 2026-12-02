@@ -188,11 +188,17 @@ def main(argv: list[str], stdin=sys.stdin, stdout=sys.stdout,
         data = json.loads(stdin.read() or "{}")
         now = datetime.now()
         if name == "session-start":
-            autoupdate.start(now)
             out, code, err = on_session_start(data, now)
+            try:
+                autoupdate.start(now)
+            except Exception:  # optional: never cancels the session setup
+                pass
         elif name == "prompt":
             out, code, err = on_prompt(data, now)
-            notice = autoupdate.pop_notice()
+            try:
+                notice = autoupdate.pop_notice()
+            except Exception:
+                notice = ""
             if notice:
                 out = dict(out or {})
                 out["systemMessage"] = (notice + " " + out.get("systemMessage", "")).strip()

@@ -244,10 +244,6 @@ class TestUpdate(unittest.TestCase):
         self.assertIn("/reload-plugins", out)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AutoUpdateTest(unittest.TestCase):
     def setUp(self):
         from tutor import autoupdate
@@ -282,7 +278,7 @@ class AutoUpdateTest(unittest.TestCase):
     def test_notice_shown_once_and_only_to_the_old_copy(self):
         from unittest import mock
         with mock.patch.object(self.au, "find_claude", return_value="/bin/claude"), \
-                mock.patch.object(self.au, "run_updates", return_value=(True, "Updated")):
+                mock.patch.object(self.au, "run_updates", return_value=(True, "Plugin updated")):
             self.au.background()
         self.assertIn("/reload-plugins", self.au.pop_notice())
         self.assertEqual(self.au.pop_notice(), "")
@@ -292,3 +288,7 @@ class AutoUpdateTest(unittest.TestCase):
         self.assertEqual(self.au.pop_notice(), "")
         (self.au.state.home() / self.au.NOTICE).write_text('{"root": "/elsewhere"}')
         self.assertEqual(self.au.pop_notice(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -94,26 +94,26 @@ def run_updates(claude: str, echo=print) -> tuple[bool, str]:
 
 
 def is_newer(out: str) -> bool:
+    """For /tutor:update: anything but "already at the latest" may be new."""
     low = out.lower()
     return not ("already" in low or "up to date" in low)
+
+
+def _copies() -> set[str]:
+    """The installed copies of the plugin, next to this one in the cache."""
+    try:
+        return {p.name for p in PLUGIN_ROOT.parent.iterdir() if p.is_dir()}
+    except OSError:
+        return set()
 
 
 def start(now: datetime) -> bool:
     """Start the background update unless turned off or run recently."""
     if os.environ.get("TUTOR_AUTOUPDATE", "1") == "0" or not installed_copy():
         return False
-    stamp = state.home() / STAMP
     try:
-        last = datetime.fromisoformat(json.loads(stamp.read_text(encoding="utf-8"))["at"])
-        if now - last < timedelta(minutes=THROTTLE_MIN):
+        if not find_claude() or not _claim(state.home(), now):
             return False
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    if not find_claude():
-        return False
-    try:
-        stamp.write_text(json.dumps({"at": now.isoformat(timespec="seconds")}),
-                         encoding="utf-8")
         script = PLUGIN_ROOT / "scripts" / "tutor.py"
         subprocess.Popen([sys.executable, str(script), "autoupdate"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -124,6 +124,38 @@ def start(now: datetime) -> bool:
     return True
 
 
+def _claim(home: Path, now: datetime) -> bool:
+    """Take the turn for an update: False if one ran in the last THROTTLE_MIN
+    minutes, or if another session is taking it right now (lock file)."""
+    lock = home / (STAMP + ".lock")
+    try:
+        if time.time() - lock.stat().st_mtime > 60:
+            lock.unlink()  # left by a session that crashed
+    except OSError:
+        pass
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        return False
+    try:
+        stamp = home / STAMP
+        try:
+            last = datetime.fromisoformat(json.loads(stamp.read_text(encoding="utf-8"))["at"])
+            if timedelta(0) <= now - last < timedelta(minutes=THROTTLE_MIN):
+                return False
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        stamp.write_text(json.dumps({"at": now.isoformat(timespec="seconds")}),
+                         encoding="utf-8")
+        return True
+    finally:
+        os.close(fd)
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
 def background() -> int:
     """Body of the detached process: update, then leave a notice if a new
     version was installed."""
@@ -131,12 +163,18 @@ def background() -> int:
     if not claude:
         return 0
     lines: list[str] = []
+    before = _copies()
     ok, out = run_updates(claude, lines.append)
+    low = out.lower()
+    newer = ok and (bool(_copies() - before)
+                    or ("updated" in low and "already" not in low))
     try:
-        (state.home() / LOG).write_text("\n".join(lines) + "\n", encoding="utf-8")
-        if ok and is_newer(out):
-            (state.home() / NOTICE).write_text(
-                json.dumps({"root": str(PLUGIN_ROOT)}), encoding="utf-8")
+        home = state.home()
+        (home / LOG).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if newer:
+            tmp = home / (NOTICE + ".tmp")
+            tmp.write_text(json.dumps({"root": str(PLUGIN_ROOT)}), encoding="utf-8")
+            os.replace(tmp, home / NOTICE)
     except OSError:
         pass
     return 0
@@ -145,13 +183,15 @@ def background() -> int:
 def pop_notice() -> str:
     """The message to show once after a background update, or "". Nothing
     when this session already runs a newer copy than the one that updated."""
-    path = state.home() / NOTICE
     try:
+        path = state.home() / NOTICE
         data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("root") != str(PLUGIN_ROOT):
+            if not isinstance(data, dict):
+                path.unlink()
+            return ""
         path.unlink()
     except (OSError, ValueError):
-        return ""
-    if data.get("root") != str(PLUGIN_ROOT):
         return ""
     return ("tutor-ai was updated in the background: type /reload-plugins to "
             "use the new version (or open a new session).")
