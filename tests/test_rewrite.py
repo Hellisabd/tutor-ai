@@ -131,12 +131,11 @@ class TestRewrite(RewriteBase):
         new = lines[:start] + [text] + lines[end:]
         self.file.write_text("".join(new), encoding="utf-8")
 
-    def test_check_refused_with_marker_and_shows_blocks(self):
+    def test_low_score_goes_to_behaviour_check(self):
         self.start()
-        self.assertIn("Nothing to check", rewrite.request_check(self.proj, T0 + timedelta(minutes=2)))
-        test = state.load_day(self.proj, T0.date())["test"]
+        self.assertIn("marker", rewrite.finish_test(self.proj, T0 + timedelta(minutes=2)))
         self.rewrite_differently("    ys = [x + i for i in range(8)]\n    return x\n")
-        out = rewrite.request_check(self.proj, T0 + timedelta(minutes=5))
+        out = rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
         self.assertTrue(out.startswith("BEHAVIOUR CHECK"))
         self.assertIn("ORIGINAL BLOCK", out)
         self.assertIn("y0 = x + 0", out)
@@ -145,13 +144,13 @@ class TestRewrite(RewriteBase):
         self.assertFalse(ok)
         self.assertIn("under review", msg)
         self.assertIn("cannot cancel", rewrite.declare_absent(self.proj, T0 + timedelta(minutes=6)))
-        self.assertIn("No more retries".lower(), rewrite.request_check(self.proj, T0 + timedelta(minutes=7)).lower())
+        self.assertTrue(rewrite.finish_test(self.proj, T0 + timedelta(minutes=7)).startswith("BEHAVIOUR CHECK"))
 
-    def test_verdict_pass_and_fail(self):
+    def test_verdict_pass(self):
         from tutor import history
         self.start()
         self.rewrite_differently("    ys = [x + i for i in range(8)]\n    return x\n")
-        rewrite.request_check(self.proj, T0 + timedelta(minutes=5))
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
         msg = rewrite.give_verdict(self.proj, T0 + timedelta(minutes=6), "pass", "same result")
         self.assertIn("passed", msg)
         day = state.load_day(self.proj, T0.date())
@@ -160,45 +159,60 @@ class TestRewrite(RewriteBase):
         self.assertEqual(history.load(self.proj)[0]["status"], "passed")
         self.assertIn("No test waiting", rewrite.give_verdict(self.proj, T0, "fail", "x"))
 
-    def test_verdict_fail_blocks(self):
+    def test_verdict_fail_with_time_left_lets_retry(self):
         self.start()
         self.rewrite_differently("    return 0\n")
-        rewrite.request_check(self.proj, T0 + timedelta(minutes=5))
-        rewrite.give_verdict(self.proj, T0 + timedelta(minutes=6), "fail", "returns 0")
-        self.assertTrue(state.load_day(self.proj, T0.date())["blocked"])
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        msg = rewrite.give_verdict(self.proj, T0 + timedelta(minutes=6), "fail", "returns 0")
+        self.assertIn("Not passed yet", msg)
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "running")
+        self.assertFalse(day["blocked"])
+        self.assertEqual(day["test"]["attempts"][-1]["verdict"]["result"], "fail")
+        self.file.write_bytes(self.original)
+        self.assertIn("Test passed", rewrite.finish_test(self.proj, T0 + timedelta(minutes=9)))
 
-    def test_no_verdict_in_time_fails(self):
+    def test_verdict_fail_after_time_blocks(self):
         self.start()
         self.rewrite_differently("    return 0\n")
-        rewrite.request_check(self.proj, T0 + timedelta(minutes=5))
-        ok, _ = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=5 + rewrite.REVIEW_LIMIT_MIN + 1))
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=29))
+        rewrite.give_verdict(self.proj, T0 + timedelta(minutes=31), "fail", "returns 0")
+        day = state.load_day(self.proj, T0.date())
+        self.assertEqual(day["test"]["status"], "failed")
+        self.assertTrue(day["blocked"])
+
+    def test_no_verdict_in_time(self):
+        self.start()
+        self.rewrite_differently("    return 0\n")
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
+        later = T0 + timedelta(minutes=5 + rewrite.REVIEW_LIMIT_MIN + 1)
+        ok, _ = rewrite.ai_allowed(self.proj, later)
+        self.assertFalse(ok)  # back to rewriting: time is left
+        self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "running")
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=25))
+        ok, _ = rewrite.ai_allowed(self.proj, T0 + timedelta(minutes=45))
         self.assertFalse(ok)
         self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "failed")
 
-    def test_late_verdict_refused_and_midnight_block(self):
+    def test_late_verdict_after_midnight_blocks_that_day(self):
         late = T0.replace(hour=23, minute=40)
         rewrite.start_test(self.proj, late, random.Random(1))
         test = state.load_day(self.proj, late.date())["test"]
         lines = self.original.decode().splitlines(True)
         self.file.write_text("".join(lines[:test["prefix_len"]] + ["    return 0\n"]
                                      + lines[len(lines) - test["suffix_len"]:]), encoding="utf-8")
-        rewrite.request_check(self.proj, late + timedelta(minutes=10))
-        after = late + timedelta(minutes=25)  # 00:05, verdict in time
+        rewrite.finish_test(self.proj, late + timedelta(minutes=28))
+        after = late + timedelta(minutes=35)  # 00:15, verdict in time but test time up
         rewrite.give_verdict(self.proj, after, "fail", "returns 0")
         self.assertTrue(state.load_day(self.proj, after.date())["blocked"])
 
-    def test_verdict_after_limit_is_a_fail(self):
+    def test_verdict_after_review_limit_is_refused(self):
         self.start()
         self.rewrite_differently("    ys = [x + i for i in range(8)]\n    return x\n")
-        rewrite.request_check(self.proj, T0 + timedelta(minutes=5))
+        rewrite.finish_test(self.proj, T0 + timedelta(minutes=5))
         msg = rewrite.give_verdict(self.proj, T0 + timedelta(minutes=40), "pass", "same")
         self.assertIn("Too late", msg)
-        self.assertEqual(state.load_day(self.proj, T0.date())["test"]["status"], "failed")
-
-    def test_check_with_high_score_just_passes(self):
-        self.start()
-        self.file.write_bytes(self.original)
-        self.assertIn("Test passed", rewrite.request_check(self.proj, T0 + timedelta(minutes=5)))
+        self.assertNotEqual(state.load_day(self.proj, T0.date())["test"]["status"], "passed")
 
     def test_marker_left_fails_when_time_is_up(self):
         self.start()

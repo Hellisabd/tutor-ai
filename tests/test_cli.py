@@ -107,7 +107,7 @@ class TestCli(unittest.TestCase):
     def test_commands_frontmatter(self):
         files = sorted((ROOT / "commands").glob("*.md"))
         self.assertEqual([f.stem for f in files],
-                         ["absent", "check", "config", "context", "done", "off", "on", "status",
+                         ["absent", "config", "context", "done", "off", "on", "status",
                           "statusline", "test", "update"])
         for f in files:
             text = f.read_text(encoding="utf-8")

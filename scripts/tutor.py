@@ -297,7 +297,7 @@ def _cmd_statusline(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
-                                            "techs", "test", "done", "check", "verdict", "absent", "status",
+                                            "techs", "test", "done", "verdict", "absent", "status",
                                             "update", "hook"])
     parser.add_argument("name", nargs="?",
                         help="hook name (session-start|prompt|pre-tool), or pass|fail for verdict")
@@ -361,8 +361,6 @@ def main(argv: list[str] | None = None) -> int:
         print(rewrite.start_test(project, now, random.Random()))
     elif args.command == "done":
         print(rewrite.finish_test(project, now))
-    elif args.command == "check":
-        print(rewrite.request_check(project, now))
     elif args.command == "verdict":
         if args.name not in ("pass", "fail") or not args.reason.strip():
             print("tutor-ai: usage: verdict pass|fail --reason \"one sentence\".")

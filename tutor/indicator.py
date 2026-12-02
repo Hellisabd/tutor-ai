@@ -52,7 +52,7 @@ def test_info(project: Path, now: datetime) -> str:
             return "test time is up: run /tutor:done"
         return f"test running: {_clock(left)} left"
     if status == "review":
-        return "test under review by Claude (/tutor:check)"
+        return "test under review by Claude (/tutor:done)"
     if status == "failed":
         return "test failed: AI blocked until midnight"
     if status == "passed":
