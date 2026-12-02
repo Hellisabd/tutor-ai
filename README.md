@@ -4,12 +4,49 @@ A Claude Code plugin that sets a learning framework to limit AI use: a daily pro
 
 ## Installation
 
+### Requirements
+
+- **Python 3**, as `python3` in the PATH: the hooks and commands are Python scripts (standard library only). Without it the tutor does nothing; a message says so at the start of each session. Install it with `sudo apt install python3` (Debian/Ubuntu), `sudo dnf install python3` (Fedora), `brew install python3` or python.org (macOS), python.org on Windows (then check that `python3` works in Git Bash). Check with `python3 --version`.
+- **git**, with access to this private repository (SSH or token).
+
+### From Claude Code in a terminal
+
+In Claude (the `claude` command), type:
+
 ```
 /plugin marketplace add Hellisabd/tutor-ai
 /plugin install tutor@tutor-ai
 ```
 
-The repository is private: git access (SSH or token) must be set up on the machine.
+### From the VS Code extension
+
+The extension has no `/plugin` command and does not install the `claude` command. Install from a terminal, then load the plugin in the extension:
+
+1. In a terminal (bash), install the `claude` command if `claude --version` fails:
+   ```
+   curl -fsSL https://claude.ai/install.sh | bash
+   ```
+   It goes to `~/.local/bin`. If `claude` is still not found, add that folder to your PATH:
+   ```
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+   source ~/.bashrc
+   ```
+2. Still in bash, without `/`:
+   ```
+   claude plugin marketplace add Hellisabd/tutor-ai
+   claude plugin install tutor@tutor-ai
+   ```
+3. In the extension: `/reload-plugins`. The terminal and the extension share `~/.claude`, so the plugin appears there.
+
+### Where to type what
+
+| Where | What you type | `/plugin`? |
+|---|---|---|
+| A terminal (bash) | `claude plugin ...` (no `/`) | no: write `claude plugin` |
+| Claude run in a terminal | `/plugin ...`, `/tutor:on`... | yes |
+| VS Code extension | `/reload-plugins`, `/tutor:on`... | no, never |
+
+Commands starting with `/` only work inside Claude, never in bash.
 
 ### Upgrading from `tuteur` (0.2.0 and earlier)
 
@@ -136,7 +173,7 @@ Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context`
 
 ## Updates
 
-**From the plugin**: `/tutor:update` updates the marketplace and the plugin (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`). A plugin cannot reload itself: type `/reload-plugins` afterwards (or open a new session). `/tutor:off` then `/tutor:on` does not load a new version.
+**From the plugin**: `/tutor:update` updates the marketplace and the plugin (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`). It needs the `claude` command, found in the PATH or in `~/.local/bin`; without it (VS Code extension only), it prints the two commands to run in a terminal. A plugin cannot reload itself: type `/reload-plugins` afterwards (or open a new session). `/tutor:off` then `/tutor:on` does not load a new version.
 
 **Automatic**: in Claude Code, `/plugin` → **Marketplaces** tab → `tutor-ai` → **Enable auto-update** (off by default for third-party marketplaces). Claude Code then checks for updates at the start of each session; the new version loads at the next session (or right away with `/reload-plugins`).
 

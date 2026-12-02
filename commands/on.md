@@ -12,6 +12,12 @@ Project context:
 Technologies in the project:
 !`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tutor.py" techs --project "${CLAUDE_PROJECT_DIR}"`
 
+If the outputs above are errors such as `python3: command not found` (or are empty), stop here:
+tell the student that tutor-ai needs Python 3 in the PATH, how to install it on their system
+(Debian/Ubuntu: `sudo apt install python3`; Fedora: `sudo dnf install python3`; macOS:
+`brew install python3` or python.org; Windows: python.org, then check that `python3` works in
+Git Bash), and to restart Claude Code afterwards. Without it the tutor does nothing.
+
 Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
 
 1. If the status above says "Project: configured.", run with Bash:

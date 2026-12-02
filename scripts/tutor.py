@@ -117,6 +117,20 @@ def _cmd_on(project: Path) -> int:
 
 UPDATE_MARKETPLACE = ["claude", "plugin", "marketplace", "update", "tutor-ai"]
 UPDATE_PLUGIN = ["claude", "plugin", "update", "tutor@tutor-ai"]
+
+
+def _find_claude() -> str | None:
+    """The `claude` command: in the PATH, or where the official installer puts
+    it (~/.local/bin), which the PATH of an editor extension often lacks."""
+    import shutil
+    found = shutil.which("claude")
+    if found:
+        return found
+    for name in ("claude", "claude.exe"):
+        path = Path.home() / ".local" / "bin" / name
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
 UPDATE_SCOPES = (None, "project", "local")  # None: the CLI default (user)
 UPDATE_BUDGET_S = 100  # under the 2-minute limit of a command's `!` step
 
@@ -125,12 +139,17 @@ def _cmd_update() -> int:
     """Update the marketplace then the plugin with the Claude Code CLI. The new
     version loads after /reload-plugins (a plugin cannot reload itself).
     Always exits 0: a slash command's `!` step must show the message."""
-    import shutil
     import subprocess
     import time
-    if not shutil.which("claude"):
-        print("tutor-ai: the `claude` command was not found; update with /plugin "
-              "(Marketplaces tab, tutor-ai, Update).")
+    claude = _find_claude()
+    if not claude:
+        print("tutor-ai: the `claude` command was not found (the VS Code extension "
+              "does not install it). In a terminal (bash), not in Claude, run:\n"
+              "  claude plugin marketplace update tutor-ai\n"
+              "  claude plugin update tutor@tutor-ai\n"
+              "If `claude` is missing there too: curl -fsSL https://claude.ai/install.sh | bash, "
+              "and add ~/.local/bin to your PATH. Or, in Claude run from a terminal: /plugin. "
+              "Then type /reload-plugins here.")
         return 0
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     deadline = time.monotonic() + UPDATE_BUDGET_S
@@ -139,7 +158,7 @@ def _cmd_update() -> int:
         left = deadline - time.monotonic()
         if left <= 1:
             raise subprocess.TimeoutExpired(cmd, 0)
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=left,
+        r = subprocess.run([claude] + cmd[1:], capture_output=True, text=True, timeout=left,
                            stdin=subprocess.DEVNULL, env=env)
         out = (r.stdout + r.stderr).strip()
         print(f"$ {' '.join(cmd)}\n{out or '(no output)'}")
