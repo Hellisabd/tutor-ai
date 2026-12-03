@@ -71,7 +71,7 @@ After the deadline, no rewrite test starts anymore; the quota and the ban on wri
 
 Activation creates a `.tutor` file at the root and adds `.tutor` and `TUTOR.md` to `.gitignore`. `/tutor:off` removes the marker (the `.gitignore` entries stay).
 
-Activation is **per project folder**: the tutor applies to every Claude session started in that folder (several terminals or windows on the same project share the quota and the test), and to no other folder. The folder is the one Claude was started in (`CLAUDE_PROJECT_DIR`): a session started in a subfolder or another project is not affected. Your home folder can never be activated, since `~/.tutor` there is the data folder (before this fix, sessions started in the home folder, such as VS Code with no folder open, looked activated).
+Activation is **per git repository**: the tutor applies to every Claude session started in the repository, at its root or in any subfolder (several terminals or windows on the same project share the quota and the test), and to no other repository. The project is the root of the git repository holding the folder Claude was started in (`CLAUDE_PROJECT_DIR`); `/tutor:on` in a subfolder activates the whole repository. A git worktree or another clone is a separate project. Your home folder can never be activated, since `~/.tutor` there is the data folder (before this fix, sessions started in the home folder, such as VS Code with no folder open, looked activated).
 
 ## Project context (`TUTOR.md`)
 

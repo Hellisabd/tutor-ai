@@ -126,6 +126,18 @@ def ensure_gitignored(project: Path, entry: str) -> None:
         gitignore.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def project_root(path) -> Path:
+    """The project a folder belongs to: the root of its git repository (the
+    nearest folder holding `.git`, a folder or, in a worktree or submodule, a
+    file), so that a session started in a subfolder shares the project's
+    tutoring. A folder outside any repository is its own project."""
+    start = Path(path).absolute()
+    for folder in (start, *start.parents):
+        if (folder / ".git").exists():
+            return folder
+    return start
+
+
 def is_active(project: Path) -> bool:
     """True when the project is activated; migrates the legacy marker.
     The marker is a file: in the home folder, `~/.tutor` is the data folder,

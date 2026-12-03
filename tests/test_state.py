@@ -34,6 +34,20 @@ class StateTest(unittest.TestCase):
         self.assertTrue(state.is_active(other))
         self.assertFalse(state.is_active(self.project))
 
+    def test_project_root_is_the_git_root(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "src" / "deep"
+        sub.mkdir(parents=True)
+        self.assertEqual(state.project_root(sub), self.project.absolute())
+        self.assertEqual(state.project_root(self.project), self.project.absolute())
+        wt = Path(self.tmp.name) / "wt"
+        wt.mkdir()
+        (wt / ".git").write_text("gitdir: elsewhere\n")  # a worktree
+        self.assertEqual(state.project_root(wt / "x"), wt.absolute())
+        loose = Path(self.tmp.name) / "loose"
+        loose.mkdir()
+        self.assertEqual(state.project_root(loose), loose.absolute())
+
     def test_defaults(self):
         cfg = state.load_config()
         self.assertEqual(cfg["quota"], 10)
