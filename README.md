@@ -182,11 +182,15 @@ Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context`
 
 ## Updates
 
-**From the plugin**: `/tutor:update` updates the marketplace and the plugin (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`). It needs the `claude` command, found in the PATH or in `~/.local/bin`; without it (VS Code extension only), it prints the two commands to run in a terminal. A plugin cannot reload itself: type `/reload-plugins` afterwards (or open a new session). `/tutor:off` then `/tutor:on` does not load a new version.
+**Automatic, built in**: at each new session, tutor-ai checks in the background whether `main` has changed (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`, at most every 10 minutes, without slowing the start). When a new version was installed, the next message shows: *tutor-ai was updated in the background: type /reload-plugins*. Type it, or open a new session. Nothing to turn on, in every environment where the plugin is installed; it needs the `claude` command (in the PATH or in `~/.local/bin`). Last run: `~/.tutor/autoupdate.log`. Turn it off with `TUTOR_AUTOUPDATE=0`.
 
-**Automatic**: in Claude Code, `/plugin` → **Marketplaces** tab → `tutor-ai` → **Enable auto-update** (off by default for third-party marketplaces). Claude Code then checks for updates at the start of each session; the new version loads at the next session (or right away with `/reload-plugins`).
+What counts as a new version: **every commit merged into `main`**. The plugin has no `version` field on purpose, so its version is the commit (`claude plugin validate` warns about it; with a `version` field, users would stay on their copy until it is bumped). Pushing a branch or opening a pull request publishes nothing.
 
-**To publish**: the `version` field of `.claude-plugin/plugin.json` must be bumped for every published change: otherwise users do not receive the update (`/plugin update`).
+**Right away**: `/tutor:update` does the same update in front of you and shows the version running before. Then type `/reload-plugins` (a plugin cannot reload itself; `/tutor:off` then `/tutor:on` does not load a new version). Without the `claude` command (VS Code extension only), it prints the two commands to run in a terminal.
+
+**To check**: `/tutor:status` shows the version running (the commit), `claude plugin list` in a terminal the version installed.
+
+Claude Code also has its own auto-update (`/plugin` → **Marketplaces** → `tutor-ai` → enable auto-update), but it does not run when Claude starts: after the first message of a session it waits a random delay of up to 10 minutes. The built-in one above is faster; both can stay on. See [plugin loading and auto-update](https://code.claude.com/docs/en/plugins/loading).
 
 ## Tests
 
