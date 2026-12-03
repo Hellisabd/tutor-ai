@@ -188,6 +188,15 @@ Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context`
 
 **To publish**: the `version` field of `.claude-plugin/plugin.json` must be bumped for every published change: otherwise users do not receive the update (`/plugin update`).
 
+## Contributing
+
+Before each pull request, the diff goes through two reviews: `/code-review` (bugs) and the
+`scope-reviewer` agent (`.claude/agents/scope-reviewer.md`), which maps what each changed
+behaviour handles, leaves out, its edge cases, how it can be worked around and what Claude
+Code triggers or not, then asks the maintainer whether that is the intended behaviour. Its
+report goes in the PR under "Périmètre". The workflow is in `CLAUDE.md`. These files are in
+the repository only: the plugin does not load them for students.
+
 ## Tests
 
 ```
