@@ -44,6 +44,10 @@ class StateTest(unittest.TestCase):
         wt.mkdir()
         (wt / ".git").write_text("gitdir: elsewhere\n")  # a worktree
         self.assertEqual(state.project_root(wt / "x"), wt.absolute())
+        from unittest import mock
+        with mock.patch.object(Path, "home", return_value=self.project):  # dotfiles repo
+            self.assertEqual(state.project_root(sub), sub.absolute())
+            self.assertEqual(state.project_root(self.project), self.project.absolute())
         loose = Path(self.tmp.name) / "loose"
         loose.mkdir()
         self.assertEqual(state.project_root(loose), loose.absolute())

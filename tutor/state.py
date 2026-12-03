@@ -132,7 +132,10 @@ def project_root(path) -> Path:
     file), so that a session started in a subfolder shares the project's
     tutoring. A folder outside any repository is its own project."""
     start = Path(path).absolute()
+    home = Path.home().absolute()
     for folder in (start, *start.parents):
+        if folder == home and start != home:
+            break  # a dotfiles repository in the home folder is not a project
         if (folder / ".git").exists():
             return folder
     return start
