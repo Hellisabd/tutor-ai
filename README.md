@@ -192,6 +192,15 @@ What counts as a new version: **every commit merged into `main`**. The plugin ha
 
 Claude Code also has its own auto-update (`/plugin` → **Marketplaces** → `tutor-ai` → enable auto-update), but it does not run when Claude starts: after the first message of a session it waits a random delay of up to 10 minutes. The built-in one above is faster; both can stay on. See [plugin loading and auto-update](https://code.claude.com/docs/en/plugins/loading).
 
+## Contributing
+
+Before each pull request, the diff goes through two reviews: `/code-review` (bugs) and the
+`scope-reviewer` agent (`.claude/agents/scope-reviewer.md`), which maps what each changed
+behaviour handles, leaves out, its edge cases, how it can be worked around and what Claude
+Code triggers or not, then asks the maintainer whether that is the intended behaviour. Its
+report goes in the PR under "Périmètre". The workflow is in `CLAUDE.md`. These files are in
+the repository only: the plugin does not load them for students.
+
 ## Tests
 
 ```
