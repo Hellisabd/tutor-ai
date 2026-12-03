@@ -184,7 +184,8 @@ def project_root(path) -> Path:
         top = _git_root(active, home)
         if top is not None and top != active:
             return _migrate(top, active, *_sub_markers(top), fallback=active)
-        return active
+        olds = _sub_markers(active) if top == active else []
+        return _migrate(active, *olds, fallback=active) if olds else active
     if root is not None:
         main = _main_repo_of_worktree(root)
         if main is not None and _marked(main):
@@ -195,10 +196,12 @@ def project_root(path) -> Path:
     return start
 
 
+import re as _re
+_DAY_FILE = _re.compile(r"\d{4}-\d{2}-\d{2}\.json\Z")
 _SKIP_DIRS = {"node_modules", "venv", "build", "dist", "target", "__pycache__"}
 
 
-def _sub_markers(root: Path, depth: int = 2) -> list[Path]:
+def _sub_markers(root: Path, depth: int = 3) -> list[Path]:
     """Subfolders (at most `depth` levels down) activated on their own by an
     older version, so that a session at the root finds them too."""
     found, level = [], [root]
@@ -206,7 +209,7 @@ def _sub_markers(root: Path, depth: int = 2) -> list[Path]:
         nxt = []
         for folder in level:
             try:
-                children = [c for c in folder.iterdir()
+                children = [c for c in sorted(folder.iterdir())
                             if c.is_dir() and not c.is_symlink()
                             and not c.name.startswith(".") and c.name not in _SKIP_DIRS]
             except OSError:
@@ -253,6 +256,18 @@ def _merge_data(old: Path, root: Path) -> None:
                 tmp = target.with_name("project.json.migrating")
                 tmp.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
                 os.replace(tmp, target)
+            elif _DAY_FILE.match(item.name):  # same day used in both: add them up
+                ours, theirs = _read_json(target), _prefix_files(_read_json(item), prefix)
+                ours["prompts"] = ours.get("prompts", 0) + theirs.get("prompts", 0)
+                ours["blocked"] = bool(ours.get("blocked") or theirs.get("blocked"))
+                if not ours.get("test") or (theirs.get("test") or {}).get("status") in ("running", "review"):
+                    ours["test"] = theirs.get("test") or ours.get("test")
+                tmp = target.with_name(target.name + ".migrating")
+                tmp.write_text(json.dumps(ours, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, target)
+            elif item.name == "journal.jsonl":  # keep both journals
+                with open(target, "a", encoding="utf-8") as out:
+                    out.write(item.read_text(encoding="utf-8"))
             elif item.name == "history.json":  # blocks: add the ones the root lacks
                 ours = _read_json(target).get("blocks") or []
                 theirs = _prefix_files(_read_json(item).get("blocks") or [], prefix)

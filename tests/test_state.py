@@ -103,15 +103,22 @@ class StateTest(unittest.TestCase):
         state.save_project_config(repo, {"quota": 7})  # root data folder exists already
         day = {"prompts": 3, "test": {"file": "a.py", "status": "running"}}
         state.save_day(repo / "p2", date(2026, 12, 3), day)
+        state.save_day(repo / "p1", date(2026, 12, 3), {"prompts": 2})
+        deep = repo / "a" / "b"
+        deep.mkdir(parents=True)
+        (deep / state.MARKER).touch()
         self.assertEqual(state.project_root(repo), repo)  # a session at the root
         self.assertTrue((repo / state.MARKER).is_file())
         self.assertFalse((repo / "p1" / state.MARKER).exists())
         self.assertFalse((repo / "p2" / state.MARKER).exists())
         self.assertEqual(state.load_config(repo)["quota"], 7)
         self.assertEqual(state.load_config(repo)["deadline"], "2027-01-31")
-        self.assertEqual(state.load_day(repo, date(2026, 12, 3))["test"]["file"], "p2/a.py")
+        merged = state.load_day(repo, date(2026, 12, 3))
+        self.assertEqual(merged["test"]["file"], "p2/a.py")
+        self.assertEqual(merged["prompts"], 5)
+        self.assertFalse((deep / state.MARKER).exists())
         lines = (state.home() / state.project_id(repo) / "journal.jsonl").read_text().splitlines()
-        self.assertEqual(sum("migrated_to_git_root" in l for l in lines), 2)
+        self.assertEqual(sum("migrated_to_git_root" in l for l in lines), 3)
 
     def test_migration_never_breaks_on_a_bad_gitignore(self):
         repo = self.git_repo("bad")
