@@ -266,7 +266,10 @@ def _merge_data(old: Path, root: Path) -> None:
                 tmp.write_text(json.dumps(ours, ensure_ascii=False), encoding="utf-8")
                 os.replace(tmp, target)
             elif item.name == "journal.jsonl":  # keep both journals
+                text = target.read_text(encoding="utf-8")
                 with open(target, "a", encoding="utf-8") as out:
+                    if text and not text.endswith("\n"):
+                        out.write("\n")
                     out.write(item.read_text(encoding="utf-8"))
             elif item.name == "history.json":  # blocks: add the ones the root lacks
                 ours = _read_json(target).get("blocks") or []
