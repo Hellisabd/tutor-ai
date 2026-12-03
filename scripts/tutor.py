@@ -100,6 +100,10 @@ def _cmd_on(project: Path) -> int:
         print("tutor-ai: project not configured yet; run the setup first "
               "(the deadline is required).")
         return 1
+    if (project / state.MARKER).is_dir():
+        print(f"tutor-ai: {project} holds the tutor-ai data folder ({state.MARKER}/): "
+              "it cannot be activated. Open Claude in your project folder.")
+        return 1
     state.is_active(project)  # migrates a legacy marker if there is one
     (project / state.MARKER).touch()
     state.ensure_gitignored(project, state.MARKER)
@@ -148,7 +152,7 @@ def _cmd_update() -> int:
 def _cmd_off(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     marker = project / state.MARKER
-    if marker.exists():
+    if marker.is_file():
         marker.unlink()
         print("tutor-ai disabled for this project.")
     else:

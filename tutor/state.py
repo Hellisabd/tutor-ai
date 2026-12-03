@@ -127,9 +127,11 @@ def ensure_gitignored(project: Path, entry: str) -> None:
 
 
 def is_active(project: Path) -> bool:
-    """True when the project is activated; migrates the legacy marker."""
+    """True when the project is activated; migrates the legacy marker.
+    The marker is a file: in the home folder, `~/.tutor` is the data folder,
+    which must not make every session started there look activated."""
     marker = Path(project) / MARKER
-    if marker.exists():
+    if marker.is_file():
         return True
     legacy = Path(project) / LEGACY_MARKER
     if legacy.is_file():

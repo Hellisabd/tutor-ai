@@ -25,6 +25,15 @@ class StateTest(unittest.TestCase):
         else:
             os.environ["TUTOR_HOME"] = self.old
 
+    def test_data_folder_does_not_activate_the_home_folder(self):
+        (self.project / state.MARKER).mkdir()  # like ~/.tutor seen from ~
+        self.assertFalse(state.is_active(self.project))
+        other = Path(self.tmp.name) / "other"
+        other.mkdir()
+        (other / state.MARKER).touch()
+        self.assertTrue(state.is_active(other))
+        self.assertFalse(state.is_active(self.project))
+
     def test_defaults(self):
         cfg = state.load_config()
         self.assertEqual(cfg["quota"], 10)

@@ -71,6 +71,8 @@ After the deadline, no rewrite test starts anymore; the quota and the ban on wri
 
 Activation creates a `.tutor` file at the root and adds `.tutor` and `TUTOR.md` to `.gitignore`. `/tutor:off` removes the marker (the `.gitignore` entries stay).
 
+Activation is **per project folder**: the tutor applies to every Claude session started in that folder (several terminals or windows on the same project share the quota and the test), and to no other folder. The folder is the one Claude was started in (`CLAUDE_PROJECT_DIR`): a session started in a subfolder or another project is not affected. Your home folder can never be activated, since `~/.tutor` there is the data folder (before this fix, sessions started in the home folder, such as VS Code with no folder open, looked activated).
+
 ## Project context (`TUTOR.md`)
 
 Using AI well starts with giving it the context of what you are working on. At the first `/tutor:on`, and whenever you run `/tutor:context`, Claude asks you questions so that **you** explain your project in your own words:
