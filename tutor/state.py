@@ -126,19 +126,93 @@ def ensure_gitignored(project: Path, entry: str) -> None:
         gitignore.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def project_root(path) -> Path:
-    """The project a folder belongs to: the root of its git repository (the
-    nearest folder holding `.git`, a folder or, in a worktree or submodule, a
-    file), so that a session started in a subfolder shares the project's
-    tutoring. A folder outside any repository is its own project."""
-    start = Path(path).absolute()
-    home = Path.home().absolute()
+def _git_root(start: Path, home: Path) -> Path | None:
+    """Nearest folder holding `.git` (a folder, or a file in a worktree or
+    submodule), not going up to a dotfiles repository in the home folder."""
     for folder in (start, *start.parents):
         if folder == home and start != home:
-            break  # a dotfiles repository in the home folder is not a project
+            return None
         if (folder / ".git").exists():
             return folder
+    return None
+
+
+def _main_repo_of_worktree(root: Path) -> Path | None:
+    """For a git worktree (`.git` file "gitdir: <repo>/.git/worktrees/<name>"),
+    the main repository; None otherwise."""
+    try:
+        text = (root / ".git").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):  # a folder, or unreadable
+        return None
+    if not text.startswith("gitdir:"):
+        return None
+    gitdir = Path(text[len("gitdir:"):].strip())
+    if not gitdir.is_absolute():
+        gitdir = (root / gitdir)
+    parts = gitdir.parts
+    if len(parts) >= 3 and parts[-2] == "worktrees" and parts[-3] == ".git":
+        return gitdir.parent.parent.parent
+    return None
+
+
+def _marked(folder: Path) -> bool:
+    return (folder / MARKER).is_file() or (folder / LEGACY_MARKER).is_file()
+
+
+def project_root(path) -> Path:
+    """The project a folder belongs to, so that every session started inside
+    a tutored repository shares its tutoring:
+    - the outermost activated folder above it (a `git init`, a submodule or a
+      nested repository inside a tutored project does not get out of it);
+    - else, for a git worktree, its main repository if that one is activated;
+    - else the root of its git repository;
+    - else the folder itself.
+    It never goes up to the home folder (a dotfiles repository there), unless
+    the session starts in the home folder itself."""
+    start = Path(path).absolute()
+    home = Path.home().absolute()
+    active = None
+    for folder in (start, *start.parents):
+        if folder == home and start != home:
+            break
+        if _marked(folder):
+            active = folder
+    root = _git_root(start, home)
+    if active is not None:
+        if root is not None and active in root.parents:
+            return active  # activated above a nested repository: keep it
+        top = _git_root(active, home)
+        return _migrate(active, top) if top is not None and top != active else active
+    if root is not None:
+        main = _main_repo_of_worktree(root)
+        if main is not None and _marked(main):
+            return main
+        return root
     return start
+
+
+def _migrate(old: Path, root: Path) -> Path:
+    """A subfolder activated before the project became the git root: move its
+    activation, settings and history to the root, once. Returns the root."""
+    import shutil
+    try:
+        if not _marked(root):
+            (root / MARKER).touch()
+            ensure_gitignored(root, MARKER)
+            ensure_gitignored(root, "TUTOR.md")
+        old_data = home() / project_id(old)
+        new_data = home() / project_id(root)
+        if old_data.is_dir() and not new_data.exists():
+            shutil.copytree(old_data, new_data)
+        if (old / "TUTOR.md").is_file() and not (root / "TUTOR.md").exists():
+            (old / "TUTOR.md").replace(root / "TUTOR.md")
+        for name in (MARKER, LEGACY_MARKER):
+            if (old / name).is_file():
+                (old / name).unlink()
+        log(root, "migrated_to_git_root", subfolder=str(old))
+    except OSError:
+        return old  # keep the old activation working rather than none
+    return root
 
 
 def is_active(project: Path) -> bool:

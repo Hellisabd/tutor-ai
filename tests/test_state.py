@@ -52,6 +52,47 @@ class StateTest(unittest.TestCase):
         loose.mkdir()
         self.assertEqual(state.project_root(loose), loose.absolute())
 
+    def git_repo(self, name):
+        repo = Path(self.tmp.name) / name
+        (repo / ".git").mkdir(parents=True)
+        return repo.absolute()
+
+    def test_nested_repo_or_submodule_stays_in_the_tutored_project(self):
+        repo = self.git_repo("tutored")
+        (repo / state.MARKER).touch()
+        nested = repo / "ex01"
+        (nested / ".git").mkdir(parents=True)   # git init in a subfolder
+        sub = repo / "lib"
+        sub.mkdir()
+        (sub / ".git").write_text("gitdir: ../.git/modules/lib\n")  # submodule
+        self.assertEqual(state.project_root(nested / "src"), repo)
+        self.assertEqual(state.project_root(sub), repo)
+        (nested / state.MARKER).touch()  # an activation inside does not split it
+        self.assertEqual(state.project_root(nested), repo)
+
+    def test_worktree_of_a_tutored_repo(self):
+        repo = self.git_repo("main")
+        wt = Path(self.tmp.name).absolute() / "wt"
+        wt.mkdir()
+        (wt / ".git").write_text(f"gitdir: {repo}/.git/worktrees/wt\n")
+        self.assertEqual(state.project_root(wt), wt)  # main not tutored
+        (repo / state.MARKER).touch()
+        self.assertEqual(state.project_root(wt / "x"), repo)
+
+    def test_subfolder_activated_before_is_moved_to_the_git_root(self):
+        repo = self.git_repo("old")
+        sub = repo / "projA"
+        sub.mkdir()
+        (sub / state.MARKER).touch()
+        (sub / "TUTOR.md").write_text("# ctx\n")
+        state.save_project_config(sub, {"deadline": "2027-01-31"})
+        self.assertEqual(state.project_root(sub), repo)
+        self.assertTrue((repo / state.MARKER).is_file())
+        self.assertFalse((sub / state.MARKER).exists())
+        self.assertTrue((repo / "TUTOR.md").is_file())
+        self.assertEqual(state.load_config(repo)["deadline"], "2027-01-31")
+        self.assertEqual(state.project_root(repo / "other"), repo)
+
     def test_defaults(self):
         cfg = state.load_config()
         self.assertEqual(cfg["quota"], 10)
