@@ -182,40 +182,124 @@ def project_root(path) -> Path:
         if root is not None and active in root.parents:
             return active  # activated above a nested repository: keep it
         top = _git_root(active, home)
-        return _migrate(active, top) if top is not None and top != active else active
+        if top is not None and top != active:
+            return _migrate(top, active, *_sub_markers(top))
+        return active
     if root is not None:
         main = _main_repo_of_worktree(root)
         if main is not None and _marked(main):
             return main
-        return root
+        olds = _sub_markers(root)
+        return _migrate(root, *olds) if olds else root
     return start
 
 
-def _migrate(old: Path, root: Path) -> Path:
-    """A subfolder activated before the project became the git root: move its
-    activation, settings and history to the root, once. Returns the root."""
+_SKIP_DIRS = {"node_modules", "venv", "build", "dist", "target", "__pycache__"}
+
+
+def _sub_markers(root: Path, depth: int = 2) -> list[Path]:
+    """Subfolders (at most `depth` levels down) activated on their own by an
+    older version, so that a session at the root finds them too."""
+    found, level = [], [root]
+    for _ in range(depth):
+        nxt = []
+        for folder in level:
+            try:
+                children = [c for c in folder.iterdir()
+                            if c.is_dir() and not c.is_symlink()
+                            and not c.name.startswith(".") and c.name not in _SKIP_DIRS]
+            except OSError:
+                continue
+            for child in children:
+                if _marked(child) and not (child / ".git").exists():
+                    found.append(child)
+                else:
+                    nxt.append(child)
+        level = nxt
+    return found
+
+
+def _prefix_files(data, prefix: str):
+    """Make the `file` paths saved relative to a subfolder relative to the root."""
+    if isinstance(data, dict):
+        out = {}
+        for k, v in data.items():
+            if k == "file" and isinstance(v, str) and not Path(v).is_absolute():
+                out[k] = prefix + v
+            else:
+                out[k] = _prefix_files(v, prefix)
+        return out
+    if isinstance(data, list):
+        return [_prefix_files(v, prefix) for v in data]
+    return data
+
+
+def _merge_data(old: Path, root: Path) -> None:
+    """Copy the subfolder's data files the root does not have yet (settings,
+    days, history, journal), with their file paths made relative to the root."""
     import shutil
-    new_data = home() / project_id(root)
-    copied = False
+    src, dst = home() / project_id(old), home() / project_id(root)
+    if not src.is_dir():
+        return
+    prefix = old.relative_to(root).as_posix() + "/"
+    for item in sorted(src.rglob("*")):
+        target = dst / item.relative_to(src)
+        if item.is_dir() or item.name.endswith(".migrating"):
+            continue
+        if target.exists():
+            if item.name == "project.json":  # settings: keep the root's, add the missing ones
+                merged = {**_read_json(item), **_read_json(target)}
+                tmp = target.with_name("project.json.migrating")
+                tmp.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, target)
+            elif item.name == "history.json":  # blocks: add the ones the root lacks
+                ours = _read_json(target).get("blocks") or []
+                theirs = _prefix_files(_read_json(item).get("blocks") or [], prefix)
+                keys = {b.get("key") for b in ours if isinstance(b, dict)}
+                ours += [b for b in theirs if isinstance(b, dict) and b.get("key") not in keys]
+                tmp = target.with_name("history.json.migrating")
+                tmp.write_text(json.dumps({"blocks": ours}, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, target)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".migrating")
+        if item.suffix == ".json" and item.name != "project.json":
+            try:
+                data = json.loads(item.read_text(encoding="utf-8"))
+                tmp.write_text(json.dumps(_prefix_files(data, prefix), ensure_ascii=False),
+                               encoding="utf-8")
+            except ValueError:
+                shutil.copy2(item, tmp)
+        else:
+            shutil.copy2(item, tmp)
+        os.replace(tmp, target)
+
+
+def _migrate(root: Path, *olds: Path) -> Path:
+    """Subfolders activated before the project became the git root: their
+    activation, settings and history go to the root, which is marked last.
+    Returns the root, or the first subfolder if the move failed (it is tried
+    again at the next session)."""
+    olds = tuple(dict.fromkeys(olds))
     try:
-        old_data = home() / project_id(old)
-        if old_data.is_dir() and not new_data.exists():
-            copied = True  # set first: a copy that fails halfway is removed
-            shutil.copytree(old_data, new_data)
-        if (old / "TUTOR.md").is_file() and not (root / "TUTOR.md").exists():
-            (old / "TUTOR.md").replace(root / "TUTOR.md")
+        for old in olds:
+            _merge_data(old, root)
+            if (old / "TUTOR.md").is_file() and not (root / "TUTOR.md").exists():
+                (old / "TUTOR.md").replace(root / "TUTOR.md")
         ensure_gitignored(root, MARKER)
         ensure_gitignored(root, "TUTOR.md")
         if not _marked(root):
-            (root / MARKER).touch()  # last: the root counts only once it is complete
-        for name in (MARKER, LEGACY_MARKER):
-            if (old / name).is_file():
-                (old / name).unlink()
-        log(root, "migrated_to_git_root", subfolder=str(old))
-    except OSError:
-        if copied and not _marked(root):
-            shutil.rmtree(new_data, ignore_errors=True)
-        return old  # keep the old activation working rather than none
+            (root / MARKER).touch()
+        for old in olds:
+            removed = False
+            for name in (MARKER, LEGACY_MARKER):
+                if (old / name).is_file():
+                    (old / name).unlink()
+                    removed = True
+            if removed:  # one journal line per subfolder, even with two sessions
+                log(root, "migrated_to_git_root", subfolder=str(old))
+    except (OSError, UnicodeError, ValueError):
+        return root if _marked(root) else olds[0]
     return root
 
 

@@ -93,6 +93,33 @@ class StateTest(unittest.TestCase):
         self.assertEqual(state.load_config(repo)["deadline"], "2027-01-31")
         self.assertEqual(state.project_root(repo / "other"), repo)
 
+    def test_migration_from_the_root_merges_two_subfolders(self):
+        import json as _json
+        repo = self.git_repo("two")
+        for name in ("p1", "p2"):
+            (repo / name).mkdir()
+            (repo / name / state.MARKER).touch()
+        state.save_project_config(repo / "p1", {"deadline": "2027-01-31"})
+        state.save_project_config(repo, {"quota": 7})  # root data folder exists already
+        day = {"prompts": 3, "test": {"file": "a.py", "status": "running"}}
+        state.save_day(repo / "p2", date(2026, 12, 3), day)
+        self.assertEqual(state.project_root(repo), repo)  # a session at the root
+        self.assertTrue((repo / state.MARKER).is_file())
+        self.assertFalse((repo / "p1" / state.MARKER).exists())
+        self.assertFalse((repo / "p2" / state.MARKER).exists())
+        self.assertEqual(state.load_config(repo)["quota"], 7)
+        self.assertEqual(state.load_config(repo)["deadline"], "2027-01-31")
+        self.assertEqual(state.load_day(repo, date(2026, 12, 3))["test"]["file"], "p2/a.py")
+        lines = (state.home() / state.project_id(repo) / "journal.jsonl").read_text().splitlines()
+        self.assertEqual(sum("migrated_to_git_root" in l for l in lines), 2)
+
+    def test_migration_never_breaks_on_a_bad_gitignore(self):
+        repo = self.git_repo("bad")
+        (repo / ".gitignore").write_bytes(b"\xff\xfe\x00bad")
+        (repo / "p").mkdir()
+        (repo / "p" / state.MARKER).touch()
+        self.assertEqual(state.project_root(repo / "p"), repo / "p")  # stays tutored there
+
     def test_defaults(self):
         cfg = state.load_config()
         self.assertEqual(cfg["quota"], 10)
