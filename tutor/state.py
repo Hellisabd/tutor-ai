@@ -183,14 +183,15 @@ def project_root(path) -> Path:
             return active  # activated above a nested repository: keep it
         top = _git_root(active, home)
         if top is not None and top != active:
-            return _migrate(top, active, *_sub_markers(top))
+            return _migrate(top, active, *_sub_markers(top), fallback=active)
         return active
     if root is not None:
         main = _main_repo_of_worktree(root)
         if main is not None and _marked(main):
             return main
         olds = _sub_markers(root)
-        return _migrate(root, *olds) if olds else root
+        inside = [o for o in olds if o == start or o in start.parents]
+        return _migrate(root, *olds, fallback=inside[0] if inside else root) if olds else root
     return start
 
 
@@ -275,11 +276,12 @@ def _merge_data(old: Path, root: Path) -> None:
         os.replace(tmp, target)
 
 
-def _migrate(root: Path, *olds: Path) -> Path:
+def _migrate(root: Path, *olds: Path, fallback: Path) -> Path:
     """Subfolders activated before the project became the git root: their
     activation, settings and history go to the root, which is marked last.
-    Returns the root, or the first subfolder if the move failed (it is tried
-    again at the next session)."""
+    Returns the root, or `fallback` if the move failed (it is tried again at
+    the next session): the subfolder the session is in, so that it stays
+    tutored, else the unmarked root."""
     olds = tuple(dict.fromkeys(olds))
     try:
         for old in olds:
@@ -299,7 +301,7 @@ def _migrate(root: Path, *olds: Path) -> Path:
             if removed:  # one journal line per subfolder, even with two sessions
                 log(root, "migrated_to_git_root", subfolder=str(old))
     except (OSError, UnicodeError, ValueError):
-        return root if _marked(root) else olds[0]
+        return root if _marked(root) else fallback
     return root
 
 
