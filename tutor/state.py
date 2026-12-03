@@ -175,8 +175,8 @@ def project_root(path) -> Path:
     for folder in (start, *start.parents):
         if folder == home and start != home:
             break
-        if _marked(folder):
-            active = folder
+        if _marked(folder) and _git_root(folder, home) is not None:
+            active = folder  # only an activation inside a git repository counts
     root = _git_root(start, home)
     if active is not None:
         if root is not None and active in root.parents:
@@ -195,22 +195,26 @@ def _migrate(old: Path, root: Path) -> Path:
     """A subfolder activated before the project became the git root: move its
     activation, settings and history to the root, once. Returns the root."""
     import shutil
+    new_data = home() / project_id(root)
+    copied = False
     try:
-        if not _marked(root):
-            (root / MARKER).touch()
-            ensure_gitignored(root, MARKER)
-            ensure_gitignored(root, "TUTOR.md")
         old_data = home() / project_id(old)
-        new_data = home() / project_id(root)
         if old_data.is_dir() and not new_data.exists():
+            copied = True  # set first: a copy that fails halfway is removed
             shutil.copytree(old_data, new_data)
         if (old / "TUTOR.md").is_file() and not (root / "TUTOR.md").exists():
             (old / "TUTOR.md").replace(root / "TUTOR.md")
+        ensure_gitignored(root, MARKER)
+        ensure_gitignored(root, "TUTOR.md")
+        if not _marked(root):
+            (root / MARKER).touch()  # last: the root counts only once it is complete
         for name in (MARKER, LEGACY_MARKER):
             if (old / name).is_file():
                 (old / name).unlink()
         log(root, "migrated_to_git_root", subfolder=str(old))
     except OSError:
+        if copied and not _marked(root):
+            shutil.rmtree(new_data, ignore_errors=True)
         return old  # keep the old activation working rather than none
     return root
 
