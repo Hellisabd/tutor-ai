@@ -316,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
                     and context.check(project)["status"] in ("missing", "empty")
                     and rewrite.ai_allowed(project, now)[0]):
                 state.open_exchange(project, now)
+            print(f"Project root (git repository root): {project}\n"
+                  f"Write the context to this exact file: {project / context.FILENAME}\n")
             print(context.guide())
             return 0
         return _cmd_context(project)

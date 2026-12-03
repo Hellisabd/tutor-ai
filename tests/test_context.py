@@ -186,6 +186,8 @@ class TestContextCli(unittest.TestCase):
         r = self.run_cli("context", "--guide")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("AskUserQuestion", r.stdout)
+        self.assertIn("Write the context to this exact file:", r.stdout)
+        self.assertIn("TUTOR.md", r.stdout.splitlines()[1])
 
 
 if __name__ == "__main__":
