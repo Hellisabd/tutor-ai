@@ -80,8 +80,11 @@ def skip_message(project: Path, cfg: dict, kind: str, reason: str) -> str:
         text += (" Check the email of your commits (git log --format=%ae) "
                  "against git config user.email. If they match, this is probably "
                  "a bug: please report it: " + issue_url(project, cfg, kind))
-    elif kind == "crash":
+    elif kind in ("crash", "crash_again"):
         text += " Please report it: " + issue_url(project, cfg, kind, reason)
+    if kind == "crash_again":
+        text += (" It already crashed at the new time: no other time today "
+                 "(one new chance a day after a crash).")
     if kind in RECHECKED:
         text += (" Once it is fixed, a new time for today's test will be "
                  "proposed to you.")
@@ -94,11 +97,12 @@ def record_crash(project: Path, now: datetime, error: BaseException) -> str:
     cfg = state.load_config(project)
     day = state.load_day(project, now.date())
     reason = f"the test failed to start (internal error {type(error).__name__})"
-    day["test"] = {"status": "skipped", "kind": "crash", "reason": reason,
+    kind = "crash_again" if day.get("crash_offered") else "crash"  # one new chance
+    day["test"] = {"status": "skipped", "kind": kind, "reason": reason,
                    "checked_at": now.isoformat()}
     state.save_day(project, now.date(), day)
-    state.log(project, "test_skipped", kind="crash", reason=reason)
-    return skip_message(project, cfg, "crash", reason)
+    state.log(project, "test_skipped", kind=kind, reason=reason)
+    return skip_message(project, cfg, kind, reason)
 
 
 def _fixed(project: Path, cfg: dict) -> bool:
@@ -139,6 +143,8 @@ def maybe_offer(project: Path, now: datetime) -> str:
     day["test"] = {"status": "offered", "at": at.isoformat(timespec="minutes"),
                    "latest": latest.isoformat(timespec="minutes"), "chosen": False,
                    "was": test.get("kind")}
+    if test.get("kind") == "crash":
+        day["crash_offered"] = True
     state.save_day(project, now.date(), day)
     state.log(project, "test_offered", at=_hhmm(at), latest=_hhmm(latest))
     return offer_instruction(project, at, latest)

@@ -108,6 +108,9 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     day = state.load_day(project, today)
     if day.get("bypass"):
         return "Absence declared today: no rewrite test."
+    if day.get("test") and day["test"].get("status") == "skipped":
+        return (f"Today's rewrite test was skipped: {day['test'].get('reason', '?')}. "
+                "/tutor:status tells you more.")
     if day.get("test") and day["test"].get("status") != "offered":
         return "A rewrite test already exists today."
     _expire_review(project, now)
@@ -402,3 +405,25 @@ def ai_allowed(project: Path, now: datetime, quota: bool = True) -> tuple[bool, 
     if quota and day.get("prompts", 0) >= cfg["quota"]:
         return False, (f"Daily quota of {cfg['quota']} prompts reached.")
     return True, ""
+
+
+def note_missed_days(project: Path, now: datetime, back: int = 7) -> None:
+    """Journal the past days that had no rewrite test because no prompt came
+    after the test hour (the test only starts at a prompt). Only days the
+    student used Claude (their day file exists), once per day."""
+    for n in range(1, back + 1):
+        when = now.date() - timedelta(days=n)
+        if not state.day_file_readable(project, when):
+            continue  # no use that day, or a damaged file: never rewrite it
+        day = state.load_day(project, when)
+        if day.get("test") is not None or day.get("bypass"):
+            continue
+        left = state.days_left(project, when)
+        if left is not None and left < 0:
+            continue
+        day["test"] = {"status": "missed",
+                       "reason": "no prompt after the test hour"}
+        state.save_day(project, when, day)
+        state.log(project, "test_missed", day=when.isoformat(),
+                  reason="no prompt after the test hour")
+

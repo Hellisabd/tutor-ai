@@ -68,7 +68,12 @@ def _autostart(project: Path, now: datetime, rng) -> str:
             return ""
     elif test is not None:
         return ""
+    lock = state._project_dir(project) / "test_start.lock"
+    if not _take_lock(lock, now):
+        return ""  # another session or status line is starting it right now
     try:
+        if state.load_day(project, now.date()).get("test", test) != test:
+            return ""  # started meanwhile
         return rewrite.start_test(project, now, rng or random.Random())
     except Exception as error:  # a failing test must not disable the rest
         sys.stderr.write(traceback.format_exc())
@@ -76,6 +81,47 @@ def _autostart(project: Path, now: datetime, rng) -> str:
             return reschedule.record_crash(project, now, error)
         except Exception:
             return ""
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+def _take_lock(lock: Path, now: datetime) -> bool:
+    """One test start at a time across sessions and status lines; a lock
+    older than 2 minutes is a leftover of a killed process."""
+    for _ in range(2):
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            try:
+                age = now.timestamp() - lock.stat().st_mtime
+                if age < 120:
+                    return False
+                lock.unlink()
+            except OSError:
+                return False
+        except OSError:
+            return True  # no data folder lock possible: start anyway
+    return False
+
+
+def autostart_quota_used(project: Path, now: datetime) -> str:
+    """Called by the status line (every second): once the daily quota is used
+    up, no prompt will start the test, so it starts at the test hour on its
+    own. Returns the message, or an empty string."""
+    if not state.is_active(project):
+        return ""
+    day = state.load_day(project, now.date())
+    if day.get("prompts", 0) < state.load_config(project)["quota"]:
+        return ""
+    message = _autostart(project, now, None)
+    test = state.load_day(project, now.date()).get("test") or {}
+    if message and test.get("status") == "running":
+        state.log(project, "test_autostart_quota_used")
+    return message
 
 
 def _for_student(message: str) -> str:
@@ -91,14 +137,16 @@ def on_session_start(data: dict, now: datetime,
     if not state.is_active(project):
         return None, 0, ""
     indicator.remember_plugin_root()
+    try:
+        rewrite.note_missed_days(project, now)
+    except Exception:  # a journal line must never break the session
+        sys.stderr.write(traceback.format_exc())
     text = _rules() + "\n\n" + context.for_session(project)
-    message = _autostart(project, now, rng)
-    if message:
-        text += "\n\n" + message
+    # No test starts here: a session also starts on resume, /clear or a
+    # compaction, maybe while the student is away. The test waits for the
+    # student's first prompt after the test hour.
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
                                   "additionalContext": text}}
-    if message:  # the student sees it too, not only Claude
-        out["systemMessage"] = "tutor-ai: " + _for_student(message)
     return out, 0, ""
 
 

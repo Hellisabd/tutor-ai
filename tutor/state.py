@@ -351,6 +351,15 @@ def _default_day() -> dict:
     return {"prompts": 0, "test": None, "blocked": False, "bypass": False}
 
 
+def day_file_readable(project: Path, when: date) -> bool:
+    try:
+        data = json.loads((_project_dir(project) / f"{when.isoformat()}.json")
+                          .read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict)
+
+
 def load_day(project: Path, today: date) -> dict:
     path = _project_dir(project) / f"{today.isoformat()}.json"
     data = _default_day()

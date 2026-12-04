@@ -51,8 +51,8 @@ le refais ». Règles strictes, justes, individuelles, sur l'honneur
 Commandes (`/tuteur:<nom>`) : `on`, `off`, `test`, `done`, `absent`, `status`.
 
 Hooks, actifs seulement si `.tuteur` existe à la racine du projet :
-- SessionStart : injecte les règles du tuteur ; lance le test du jour si
-  l'heure est passée.
+- SessionStart : injecte les règles du tuteur (ne lance plus le test depuis la
+  0.5.1 : il attend le premier prompt après l'heure).
 - UserPromptSubmit : lance le test du jour si l'heure est passée ; refuse le
   prompt si test en cours, IA bloquée, ou quota atteint ; sinon le compte et
   le journalise.

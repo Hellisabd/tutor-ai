@@ -5,7 +5,7 @@ import random
 import subprocess
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from tutor import hooks, state
@@ -124,12 +124,45 @@ class TestHooks(HooksBase):
         out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tutor:config"), AFTER)
         self.assertIsNone(out)
 
-    def test_session_autostart_message(self):
+    def test_session_start_does_not_start_test(self):
         self.activate()
         out, _, _ = hooks.on_session_start(self.data, AFTER, rng=random.Random(1))
+        self.assertIsNone(self.day(AFTER)["test"])  # waits for the first prompt
+        self.assertNotIn("systemMessage", out)
+
+    def test_missed_day_journaled(self):
+        self.activate()
+        hooks.on_prompt(dict(self.data, prompt="hi"), NOON)  # morning use only
+        nxt = (NOON + timedelta(days=1)).replace(hour=9)
+        hooks.on_session_start(self.data, nxt)
+        hooks.on_session_start(self.data, nxt)
+        self.assertEqual(self.day(NOON)["test"]["status"], "missed")
+        journal = (state._project_dir(self.proj) / "journal.jsonl").read_text()
+        self.assertEqual(journal.count("test_missed"), 1)
+
+    def test_statusline_starts_test_when_quota_used(self):
+        self.activate()
+        self.assertEqual(hooks.autostart_quota_used(self.proj, AFTER), "")
+        self.assertIsNone(self.day(AFTER)["test"])  # quota left: waits for a prompt
+        day = self.day(AFTER)
+        day["prompts"] = state.load_config(self.proj)["quota"]
+        state.save_day(self.proj, AFTER.date(), day)
+        self.assertEqual(hooks.autostart_quota_used(self.proj, NOON), "")
+        self.assertIn("a.py", hooks.autostart_quota_used(self.proj, AFTER))
         self.assertEqual(self.day(AFTER)["test"]["status"], "running")
-        self.assertIn("a.py starting at line", out["hookSpecificOutput"]["additionalContext"])
-        self.assertIn("a.py starting at line", out["systemMessage"])
+        # the test commands are never blocked, even with the quota used up
+        for cmd in ("/tutor:done", "/tutor:status", "/tutor:test"):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=cmd), AFTER)
+            self.assertIsNone(out, cmd)
+
+    def test_one_test_start_at_a_time(self):
+        self.activate()
+        lock = state._project_dir(self.proj) / "test_start.lock"
+        lock.write_text("")  # another session is starting it
+        self.assertEqual(hooks._autostart(self.proj, datetime.now().replace(hour=14, minute=5), None), "")
+        self.assertIsNone(self.day(datetime.now())["test"])
+        self.assertEqual(self.proj.joinpath("a.py").read_text().count("TUTOR"), 0)
+        lock.unlink()
 
     def test_no_autostart_before_hour(self):
         self.activate()
