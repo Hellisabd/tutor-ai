@@ -145,7 +145,7 @@ When no block can be picked, the test is skipped and you see why, at the start o
 - **You can fix it** (not a git repository, no `git config user.email`, no file of the chosen technologies): fix it. The plugin checks again at your prompts, at most every 10 minutes. Once it is fixed, Claude proposes a new time for today's test, 30 minutes later, and you may pick another one up to 2 hours later. Answer in your own words. A prompt that contains **only** that answer (a time, "ok", "16h30 ça me va") is not counted in the quota, at most twice a day; a prompt that also asks something is counted. Without an answer, the proposed time stands. The test starts at your first prompt after that time.
 - **Every block of your code was already passed**: write new code; no new time is proposed that day.
 - **No block written by you**: often your commits use another email than `git config user.email` (check with `git log --format=%ae`). If they match, it is probably a bug: the message gives a link to a prefilled GitHub issue.
-- **The test crashed while starting**: it is recorded as skipped (no retry at every prompt), with a link to report it. A new time is proposed if it works again later.
+- **The test crashed while starting**: it is recorded as skipped (no retry at every prompt), with a link to report it. A new time is proposed if it works again later, once a day: if it crashes again at that time, there is no other test that day.
 
 The issue link only holds the plugin version, your system, the cause and the number of candidate files per extension: never your code, your file names or your email.
 
@@ -186,13 +186,20 @@ The plugin's messages are in English; Claude answers in the language you write i
 
 The plugin works on the honor system: a `git checkout` of the deleted block, changing the code outside Claude Code, or simply not opening Claude, gets around it. It helps keep a framework, it does not force it.
 
+Known ways around the daily test, each leaving only a trace in the journal (`~/.tutor/<id>/journal.jsonl`):
+
+- **Breaking the cause of a skip on purpose.** For example, empty `git config user.email` before the test hour. The test is skipped. Once it is fixed, the new time can be up to 2 hours later; breaking the cause again pushes the test back cycle after cycle, until midnight. Trace: repeated `test_skipped` and `test_offered`, without `test_started`.
+- **A fix late in the evening.** At 23:40 the new time is 23:59 at the latest, and the offer is lost at midnight.
+- **Short free prompts during an offer.** "non", "42" or an "ok" answering something else count as answers to the proposed time (2 a day at most). Trace: `prompt_time_answer`.
+- **Recording a late time yourself** with `run.sh schedule HH:MM` in a terminal. Trace: `test_scheduled`.
+
 ## Using the CLI directly
 
 ```
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `absent`, `status`, `update`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

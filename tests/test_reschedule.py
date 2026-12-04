@@ -106,6 +106,23 @@ class TestIssue(HooksBase):
         self.assertIn("RuntimeError", test["reason"])
         self.assertIn(reschedule.ISSUES_URL, out["systemMessage"])
 
+    def test_one_new_chance_after_a_crash(self):
+        self.activate()
+        later = AFTER + timedelta(minutes=11)
+        due = AFTER + timedelta(minutes=50)
+        with mock.patch("tutor.rewrite.start_test", side_effect=RuntimeError("boom")):
+            hooks.on_prompt(dict(self.data, prompt="hi"), AFTER)
+            hooks.on_prompt(dict(self.data, prompt="hi"), later)
+            self.assertEqual(self.day(later)["test"]["status"], "offered")
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt="hi"), due)
+            self.assertEqual(self.day(due)["test"]["kind"], "crash_again")
+            self.assertIn("no other time today", out["systemMessage"])
+            self.assertIn(reschedule.ISSUES_URL, out["systemMessage"])
+            for minutes in (65, 120):
+                hooks.on_prompt(dict(self.data, prompt="hi"),
+                                AFTER + timedelta(minutes=minutes))
+            self.assertEqual(self.day(due)["test"]["status"], "skipped")
+
     def test_no_block_links_without_private_data(self):
         self.activate()
         git(self.proj, "config", "user.email", "other@x.io")
