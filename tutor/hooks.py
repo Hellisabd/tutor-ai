@@ -10,7 +10,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from tutor import autoupdate, context, indicator, rewrite, state
+from tutor import autoupdate, context, indicator, reschedule, rewrite, state
 
 Result = tuple  # (stdout_json | None, exit_code, stderr)
 
@@ -43,7 +43,9 @@ def _rules() -> str:
 
 
 def _autostart(project: Path, now: datetime, rng) -> str:
-    """Start today's test once the hour has come; return its message."""
+    """Start today's test once the hour has come (or the new time chosen
+    after a skip has come); offer a new time once a skip's cause is fixed.
+    Returns the message for Claude."""
     cfg = state.load_config(project)
     if now.hour < cfg["test_hour"]:
         return ""
@@ -51,13 +53,36 @@ def _autostart(project: Path, now: datetime, rng) -> str:
     if left is not None and left < 0:
         return ""
     day = state.load_day(project, now.date())
-    if day.get("test") is not None or day.get("bypass"):
+    test = day.get("test")
+    if day.get("bypass"):
+        return ""
+    status = test.get("status") if isinstance(test, dict) else None
+    if status == "skipped":
+        try:
+            return reschedule.maybe_offer(project, now)
+        except Exception:
+            sys.stderr.write(traceback.format_exc())
+            return ""
+    if status == "offered":
+        if not reschedule.is_due(project, now):
+            return ""
+    elif test is not None:
         return ""
     try:
         return rewrite.start_test(project, now, rng or random.Random())
-    except Exception:  # a failing test must not disable the rest
+    except Exception as error:  # a failing test must not disable the rest
         sys.stderr.write(traceback.format_exc())
-        return ""
+        try:
+            return reschedule.record_crash(project, now, error)
+        except Exception:
+            return ""
+
+
+def _for_student(message: str) -> str:
+    """The student-facing version of an autostart message."""
+    if message.startswith(reschedule.OFFER_PREFIX):
+        return reschedule.OFFER_FOR_STUDENT
+    return message
 
 
 def on_session_start(data: dict, now: datetime,
@@ -72,6 +97,8 @@ def on_session_start(data: dict, now: datetime,
         text += "\n\n" + message
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
                                   "additionalContext": text}}
+    if message:  # the student sees it too, not only Claude
+        out["systemMessage"] = "tutor-ai: " + _for_student(message)
     return out, 0, ""
 
 
@@ -86,10 +113,13 @@ def on_prompt(data: dict, now: datetime,
     prompt = str(data.get("prompt", ""))
     if not _SLASH_CMD.match(prompt.strip()) and _in_first_exchange(project, now):
         return _exchange_reply(project, now, message, prompt)
+    if (not message and not _SLASH_CMD.match(prompt.strip())
+            and reschedule.free_answer(project, now, prompt)):
+        return _time_answer_reply(project, now)
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:
         return {"decision": "block",
-                "reason": (message + "\n\n" + reason).strip()}, 0, ""
+                "reason": (_for_student(message) + "\n\n" + reason).strip()}, 0, ""
     day = state.load_day(project, now.date())
     day["prompts"] = day.get("prompts", 0) + 1
     state.save_day(project, now.date(), day)
@@ -103,10 +133,15 @@ def on_prompt(data: dict, now: datetime,
             f"{remaining} left after it. The plugin shows this counter to the "
             "user: do not announce it yourself; if they ask, give exactly "
             "these numbers.")}}
+    if message:  # Claude knows it too, if the student asks why
+        out["hookSpecificOutput"]["additionalContext"] += "\n" + message
+    notes = [_for_student(message)] if message else []  # e.g. why the test was skipped
     if remaining == 1:
-        out["systemMessage"] = "tutor-ai: only 1 prompt left today."
+        notes.append("only 1 prompt left today.")
     elif remaining == 0:
-        out["systemMessage"] = "tutor-ai: this was your last prompt today."
+        notes.append("this was your last prompt today.")
+    if notes:
+        out["systemMessage"] = "tutor-ai: " + " ".join(notes)
     return out, 0, ""
 
 
@@ -122,6 +157,27 @@ def _in_first_exchange(project: Path, now: datetime) -> bool:
     return used < state.load_config(project)["quota"]
 
 
+def _time_answer_reply(project: Path, now: datetime) -> Result:
+    """The student only answered the proposed test time: free, not counted."""
+    allowed, reason = rewrite.ai_allowed(project, now, quota=False)
+    if not allowed:
+        return {"decision": "block", "reason": reason}, 0, ""
+    offer = reschedule.pending_offer(project, now) or {}
+    try:
+        again = reschedule.offer_instruction(
+            project, datetime.fromisoformat(offer["at"]),
+            datetime.fromisoformat(offer["latest"]))
+    except (KeyError, TypeError, ValueError):
+        again = ""
+    return {"hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": (
+            "tutor-ai: this prompt only answers the proposed time of today's "
+            "rewrite test; it is not counted in the daily quota. Record the "
+            "time now, then confirm it in one sentence and nothing else.\n"
+            + again)}}, 0, ""
+
+
 def _exchange_reply(project: Path, now: datetime, message: str,
                     prompt: str) -> Result:
     """A reply in the first guided context exchange: not counted in the
@@ -132,13 +188,16 @@ def _exchange_reply(project: Path, now: datetime, message: str,
                 "reason": (message + "\n\n" + reason).strip()}, 0, ""
     state.count_exchange_reply(project)
     state.log(project, "prompt_exchange", length=len(prompt), text=prompt[:80])
-    return {"hookSpecificOutput": {
+    out = {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
         "additionalContext": (
             "tutor-ai: this reply belongs to the first guided context exchange "
             "and is not counted in the daily quota. Stay on the project context "
             "(see the guide); for any other help, say that the exchange must "
-            "be finished first.")}}, 0, ""
+            "be finished first.")}}
+    if message:  # e.g. the test was skipped: say why
+        out["systemMessage"] = "tutor-ai: " + message
+    return out, 0, ""
 
 
 def _is_context_file(project: Path, tool_input: dict) -> bool:

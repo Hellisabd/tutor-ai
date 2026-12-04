@@ -140,6 +140,16 @@ A project's settings are set with `/tutor:on` then `/tutor:config`. They take pr
 
 From `test_hour` (14:00), the first prompt or the first session of the day starts the test. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
 
+When no block can be picked, the test is skipped and you see why, at the start of the session or after your prompt. `/tutor:status` repeats the reason.
+
+- **You can fix it** (not a git repository, no `git config user.email`, no file of the chosen technologies): fix it. The plugin checks again at your prompts, at most every 10 minutes. Once it is fixed, Claude proposes a new time for today's test, 30 minutes later, and you may pick another one up to 2 hours later. Answer in your own words. A prompt that contains **only** that answer (a time, "ok", "16h30 ça me va") is not counted in the quota, at most twice a day; a prompt that also asks something is counted. Without an answer, the proposed time stands. The test starts at your first prompt after that time.
+- **Every block of your code was already passed**: write new code; no new time is proposed that day.
+- **No block written by you**: often your commits use another email than `git config user.email` (check with `git log --format=%ae`). If they match, it is probably a bug: the message gives a link to a prefilled GitHub issue.
+- **The test crashed while starting**: it is recorded as skipped (no retry at every prompt), with a link to report it. A new time is proposed if it works again later.
+
+The issue link only holds the plugin version, your system, the cause and the number of candidate files per extension: never your code, your file names or your email.
+
+
 Which code can be picked:
 
 - **Your lines**: lines `git blame` attributes to your `git config user.email`, plus lines not committed yet and files not tracked yet (written in your working copy). Untracked files ignored by `.gitignore` are never picked, and an untracked file must be of a known technology (no editor backups or leftovers). Symlinks are never followed.

@@ -174,3 +174,27 @@ def pick_block(project: Path, rng: random.Random, cfg: dict, seen=None):
     if not candidates:
         return None
     return rng.choice(candidates)
+
+
+def skip_reason(project: Path, cfg: dict) -> tuple[str, str]:
+    """(kind, reason): why `pick_block` found nothing, in words the student
+    can act on. kind: fixable (the student can fix it), passed (every block
+    already passed), no_block (none of the right size: maybe another commit
+    email, maybe a bug)."""
+    min_l, max_l = cfg.get("min_lines", 5), cfg.get("max_lines", 15)
+    if not is_git_repo(project):
+        return "fixable", "this folder is not a git repository (run git init)"
+    email = user_email(project)
+    if not email:
+        return "fixable", ("git has no user.email here, so your own lines cannot "
+                           "be told apart (run git config user.email <the email "
+                           "of your commits>)")
+    if not candidate_files(project, cfg):
+        return "fixable", ("no file of the chosen technologies (see /tutor:config, "
+                           "or .tutorignore)")
+    if pick_block(project, random.Random(0), cfg) is not None:
+        return "passed", ("every block of your own code has already been passed "
+                          "(passed blocks are never deleted again): write new code")
+    return "no_block", (f"no block of {min_l} to {max_l} lines written by you was "
+                        f"found (lines whose git author is {email}, or not "
+                        "committed yet)")

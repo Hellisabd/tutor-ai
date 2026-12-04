@@ -5,7 +5,7 @@ import random
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tutor import authorship, history, similarity, state
+from tutor import authorship, history, reschedule, similarity, state
 from tutor.authorship import pick_block
 
 MARKER = "TUTOR: rewrite the deleted block here"
@@ -108,7 +108,7 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     day = state.load_day(project, today)
     if day.get("bypass"):
         return "Absence declared today: no rewrite test."
-    if day.get("test"):
+    if day.get("test") and day["test"].get("status") != "offered":
         return "A rewrite test already exists today."
     _expire_review(project, now)
     if state.find_running_test(project, now, "review"):
@@ -128,12 +128,12 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     if not retest:
         picked = pick_block(project, rng, cfg, history.passed_filter(project))
     if picked is None:
-        day["test"] = {"status": "skipped"}
+        kind, reason = authorship.skip_reason(project, cfg)
+        day["test"] = {"status": "skipped", "kind": kind, "reason": reason,
+                       "checked_at": now.isoformat()}
         state.save_day(project, today, day)
-        state.log(project, "test_skipped")
-        return ("Test skipped today: no block of "
-                f"{cfg['min_lines']} to {cfg['max_lines']} lines written by you "
-                "was found.")
+        state.log(project, "test_skipped", kind=kind, reason=reason)
+        return reschedule.skip_message(project, cfg, kind, reason)
     rel, start, end = picked
     path = Path(project) / rel
     lines = _read_lines(path)

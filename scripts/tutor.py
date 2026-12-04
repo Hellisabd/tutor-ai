@@ -13,10 +13,11 @@ import os
 import random
 from datetime import datetime
 
-from tutor import authorship, autoupdate, context, history, hooks, indicator, rewrite, state, techs
+from tutor import (authorship, autoupdate, context, history, hooks, indicator, reschedule,
+                   rewrite, state, techs)
 
 
-_STATUS = {"running": "running", "review": "under review by Claude", "passed": "passed", "failed": "failed",
+_STATUS = {"offered": "new time proposed", "running": "running", "review": "under review by Claude", "passed": "passed", "failed": "failed",
            "skipped": "skipped", "cancelled": "cancelled", "none": "not started yet"}
 
 
@@ -200,6 +201,11 @@ def _cmd_status(project: Path) -> int:
     print(f"Today's test: {label} "
           f"(automatic from {cfg['test_hour']}:00).")
     print(f"Now: {indicator.test_info(project, now)}.")
+    if test and test.get("status") == "skipped" and test.get("reason"):
+        print(f"Why no test: {test['reason']}.")
+    if test and test.get("status") == "offered":
+        print(f"New test time: {test.get('at', '?')[11:16]} "
+              f"(can be moved up to {test.get('latest', '?')[11:16]}).")
     if test and test.get("status") == "running":
         info = rewrite.running_info(project, test, now)
         print("  " + info[:1].upper() + info[1:] + ".")
@@ -260,10 +266,11 @@ def _cmd_statusline(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
-                                            "techs", "test", "done", "verdict", "absent", "status",
+                                            "techs", "test", "done", "verdict", "schedule", "absent", "status",
                                             "update", "autoupdate", "hook"])
     parser.add_argument("name", nargs="?",
-                        help="hook name (session-start|prompt|pre-tool), or pass|fail for verdict")
+                        help="hook name (session-start|prompt|pre-tool), pass|fail for verdict, "
+                             "HH:MM for schedule")
     parser.add_argument("--reason", default="", help="verdict: one sentence explaining it")
     parser.add_argument("--project", default=None, help="project directory")
     parser.add_argument("--deadline", help="project deadline (YYYY-MM-DD)")
@@ -329,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
         print(rewrite.start_test(project, now, random.Random()))
     elif args.command == "done":
         print(rewrite.finish_test(project, now))
+    elif args.command == "schedule":
+        print(reschedule.schedule(project, now, args.name or ""))
     elif args.command == "verdict":
         if args.name not in ("pass", "fail") or not args.reason.strip():
             print("tutor-ai: usage: verdict pass|fail --reason \"one sentence\".")

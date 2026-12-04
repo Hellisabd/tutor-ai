@@ -129,6 +129,7 @@ class TestHooks(HooksBase):
         out, _, _ = hooks.on_session_start(self.data, AFTER, rng=random.Random(1))
         self.assertEqual(self.day(AFTER)["test"]["status"], "running")
         self.assertIn("a.py starting at line", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("a.py starting at line", out["systemMessage"])
 
     def test_no_autostart_before_hour(self):
         self.activate()
