@@ -124,12 +124,11 @@ class TestHooks(HooksBase):
         out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tutor:config"), AFTER)
         self.assertIsNone(out)
 
-    def test_session_autostart_message(self):
+    def test_session_start_does_not_start_test(self):
         self.activate()
         out, _, _ = hooks.on_session_start(self.data, AFTER, rng=random.Random(1))
-        self.assertEqual(self.day(AFTER)["test"]["status"], "running")
-        self.assertIn("a.py starting at line", out["hookSpecificOutput"]["additionalContext"])
-        self.assertIn("a.py starting at line", out["systemMessage"])
+        self.assertIsNone(self.day(AFTER)["test"])  # waits for the first prompt
+        self.assertNotIn("systemMessage", out)
 
     def test_no_autostart_before_hour(self):
         self.activate()

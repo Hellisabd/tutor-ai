@@ -138,9 +138,9 @@ A project's settings are set with `/tutor:on` then `/tutor:config`. They take pr
 
 ## The daily test
 
-From `test_hour` (14:00), the first prompt or the first session of the day starts the test. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
+From `test_hour` (14:00), your first prompt starts the test: never at 14:00 sharp, nor when a session opens, so it only starts when you are there and ready. `/tutor:*` commands do not start it. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
 
-When no block can be picked, the test is skipped and you see why, at the start of the session or after your prompt. `/tutor:status` repeats the reason.
+When no block can be picked, the test is skipped and you see why, after your prompt. `/tutor:status` repeats the reason.
 
 - **You can fix it** (not a git repository, no `git config user.email`, no file of the chosen technologies): fix it. The plugin checks again at your prompts, at most every 10 minutes. Once it is fixed, Claude proposes a new time for today's test, 30 minutes later, and you may pick another one up to 2 hours later. Answer in your own words. A prompt that contains **only** that answer (a time, "ok", "16h30 ça me va") is not counted in the quota, at most twice a day; a prompt that also asks something is counted. Without an answer, the proposed time stands. The test starts at your first prompt after that time.
 - **Every block of your code was already passed**: write new code; no new time is proposed that day.

@@ -92,13 +92,11 @@ def on_session_start(data: dict, now: datetime,
         return None, 0, ""
     indicator.remember_plugin_root()
     text = _rules() + "\n\n" + context.for_session(project)
-    message = _autostart(project, now, rng)
-    if message:
-        text += "\n\n" + message
+    # No test starts here: a session also starts on resume, /clear or a
+    # compaction, maybe while the student is away. The test waits for the
+    # student's first prompt after the test hour.
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
                                   "additionalContext": text}}
-    if message:  # the student sees it too, not only Claude
-        out["systemMessage"] = "tutor-ai: " + _for_student(message)
     return out, 0, ""
 
 
