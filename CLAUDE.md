@@ -10,6 +10,7 @@
   "Périmètre", and send its "Questions pour Helli" in the thread before the merge.
 - Update the README in the same PR as every user-visible change.
 - Run `python3 -m unittest discover -s tests` before pushing.
-- Never add a `version` field to `.claude-plugin/plugin.json` once PR #12 is merged: the
-  version is the commit, every merge into `main` is published.
+- Never add a `version` field to `.claude-plugin/plugin.json`: the version is the commit,
+  every merge into `main` is published. Bump the readable number in `tutor/VERSION` in each
+  PR instead (patch for a fix, minor for a feature); it is only displayed.
 - Commits: author Helli, with a `Co-Authored-By: Claude` trailer.
