@@ -54,7 +54,7 @@ def issue_url(project: Path, cfg: dict, kind: str, detail: str = "") -> str:
         files = authorship.candidate_files(project, cfg)
     except Exception:
         files = []
-    exts = Counter(Path(f).suffix.lower() or Path(f).name for f in files)
+    exts = Counter(Path(f).suffix.lower() or "(no extension)" for f in files)
     counts = ", ".join(f"{e} x{n}" for e, n in sorted(exts.items())[:15]) or "none"
     body = "\n".join([
         "The daily rewrite test was skipped in an unexpected way.",
@@ -138,7 +138,7 @@ def maybe_offer(project: Path, now: datetime) -> str:
     latest = min(now + timedelta(minutes=OFFER_WINDOW_MIN), midnight)
     day["test"] = {"status": "offered", "at": at.isoformat(timespec="minutes"),
                    "latest": latest.isoformat(timespec="minutes"), "chosen": False,
-                   "free_answers": 0, "was": test.get("kind")}
+                   "was": test.get("kind")}
     state.save_day(project, now.date(), day)
     state.log(project, "test_offered", at=_hhmm(at), latest=_hhmm(latest))
     return offer_instruction(project, at, latest)
@@ -156,7 +156,10 @@ def offer_instruction(project: Path, at: datetime, latest: datetime) -> str:
 
 
 def pending_offer(project: Path, now: datetime) -> dict | None:
-    test = state.load_day(project, now.date()).get("test")
+    day = state.load_day(project, now.date())
+    test = day.get("test")
+    if day.get("bypass"):
+        return None
     if isinstance(test, dict) and test.get("status") == "offered":
         return test
     return None
@@ -186,18 +189,23 @@ def is_time_answer(prompt: str) -> bool:
 def free_answer(project: Path, now: datetime, prompt: str) -> bool:
     """Count a free reply to the proposal (at most FREE_ANSWERS a day)."""
     offer = pending_offer(project, now)
-    if offer is None or offer.get("free_answers", 0) >= FREE_ANSWERS:
-        return False
-    if not is_time_answer(prompt):
+    if offer is None or not is_time_answer(prompt):
         return False
     day = state.load_day(project, now.date())
-    day["test"]["free_answers"] = offer.get("free_answers", 0) + 1
+    if day.get("free_time_answers", 0) >= FREE_ANSWERS:
+        return False
+    day["free_time_answers"] = day.get("free_time_answers", 0) + 1
     state.save_day(project, now.date(), day)
     state.log(project, "prompt_time_answer", text=prompt[:60])
     return True
 
 
 def _parse_time(text: str) -> tuple[int, int] | None:
+    ampm = re.fullmatch(r"\s*(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?\s*",
+                        (text or "").lower())
+    if ampm:
+        hour = int(ampm.group(1)) % 12 + (12 if ampm.group(3) == "p" else 0)
+        return hour, int(ampm.group(2) or 0)
     m = re.fullmatch(r"\s*([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)?\s*", text or "")
     if not m:
         m = re.fullmatch(r"\s*([01]?\d|2[0-3])\s*", text or "")
@@ -216,7 +224,10 @@ def schedule(project: Path, now: datetime, when: str) -> str:
     if hm is None:
         return "tutor-ai: give the time as HH:MM (for example 16:30)."
     chosen = now.replace(hour=hm[0], minute=hm[1], second=0, microsecond=0)
-    latest = datetime.fromisoformat(offer["latest"])
+    try:
+        latest = datetime.fromisoformat(offer["latest"])
+    except (KeyError, TypeError, ValueError):
+        latest = datetime.combine(now.date(), datetime.max.time())
     if chosen > latest:
         return (f"tutor-ai: {_hhmm(chosen)} is too late: choose a time up to "
                 f"{_hhmm(latest)}.")

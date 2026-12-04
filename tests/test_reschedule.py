@@ -87,6 +87,11 @@ class TestReschedule(HooksBase):
         hooks.on_prompt(dict(self.data, prompt="hi"), later)
         self.assertEqual(self.day(later)["test"]["status"], "skipped")
 
+    def test_schedule_formats(self):
+        self.assertEqual(reschedule._parse_time("4pm"), (16, 0))
+        self.assertEqual(reschedule._parse_time("16h30"), (16, 30))
+        self.assertIsNone(reschedule._parse_time("demain"))
+
     def test_schedule_without_offer(self):
         self.assertIn("no new test time", reschedule.schedule(self.proj, AFTER, "15:00"))
 
@@ -113,6 +118,9 @@ class TestIssue(HooksBase):
         self.assertNotIn("x.io", body)
         self.assertNotIn("a.py", body)
         self.assertNotIn("def f", body)
+        (self.proj / "secret_name").write_text("x")
+        url = reschedule.issue_url(self.proj, {}, "no_block")
+        self.assertNotIn("secret_name", parse_qs(urlparse(url).query)["body"][0])
 
     def test_expected_causes_have_no_link(self):
         self.activate()
