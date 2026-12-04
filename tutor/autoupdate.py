@@ -51,16 +51,16 @@ def installed_copy() -> bool:
 
 
 def version() -> str:
-    """The version running now: plugin.json's `version` if set, else the name
-    of the cache folder (the commit), else "dev"."""
+    """The version running now, readable: the number in tutor/VERSION
+    (bumped by hand, it does not decide updates), then the commit of the
+    installed copy (the cache folder name), or "dev" for a development copy.
+    For example "0.4.0 (bd5472fcdc00)"."""
     try:
-        data = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json")
-                          .read_text(encoding="utf-8"))
-        if data.get("version"):
-            return str(data["version"])
-    except (OSError, ValueError):
-        pass
-    return PLUGIN_ROOT.name if installed_copy() else "dev"
+        number = (PLUGIN_ROOT / "tutor" / "VERSION").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        number = ""
+    build = PLUGIN_ROOT.name if installed_copy() else "dev"
+    return f"{number} ({build})" if number else build
 
 
 def run_updates(claude: str, echo=print) -> tuple[bool, str]:

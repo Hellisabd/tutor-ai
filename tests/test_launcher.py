@@ -50,5 +50,13 @@ class TestLauncher(unittest.TestCase):
         self.assertTrue(r.stdout.startswith("TUTOR_PYTHON_MISSING"))
 
 
+class TestLineEndings(unittest.TestCase):
+    def test_lf_forced_for_windows_clones(self):
+        root = Path(__file__).resolve().parent.parent
+        self.assertIn("eol=lf", (root / ".gitattributes").read_text())
+        for script in root.rglob("*.sh"):
+            self.assertNotIn(b"\r", script.read_bytes(), script)
+
+
 if __name__ == "__main__":
     unittest.main()

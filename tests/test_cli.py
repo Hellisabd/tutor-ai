@@ -259,7 +259,9 @@ class AutoUpdateTest(unittest.TestCase):
         from datetime import datetime
         self.assertFalse(self.au.installed_copy())
         self.assertFalse(self.au.start(datetime(2026, 12, 2, 10)))
-        self.assertEqual(self.au.version(), "dev")
+        number = (Path(self.au.PLUGIN_ROOT) / "tutor" / "VERSION").read_text().strip()
+        self.assertRegex(number, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(self.au.version(), f"{number} (dev)")
 
     def test_started_then_throttled(self):
         from datetime import datetime, timedelta

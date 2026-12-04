@@ -52,6 +52,8 @@ Commands starting with `/` only work inside Claude, never in bash.
 
 A plugin installed with `/plugin` or `claude plugin install` is stored in the `~/.claude` of **that environment**. The terminal, the desktop app and the VS Code extension of one system share it, but Windows and WSL each have their own home, so each has its own `~/.claude`: a plugin installed on Windows is missing in WSL, and the reverse. The same goes for a remote machine or a container (VS Code Remote, SSH).
 
+**Windows and WSL**: if you clone the repository yourself on Windows (for a local marketplace) and use it from WSL, the repository forces LF line endings (`.gitattributes`), so `scripts/run.sh` works even with `core.autocrlf=true`. A clone made before this change still has CRLF files (`run.sh: Syntax error`, or `git pull` refusing because of "local changes"): run `git rm -r --cached . && git reset --hard` in it once (it drops any uncommitted change), or clone it again from WSL.
+
 Install it once in each environment where you run Claude, with the two commands above (in bash, `claude plugin ...`; in Claude, `/plugin ...`), and check that `python3 --version` works there too. To see whether it is there: `claude plugin list` in bash, or `/tutor:status` in Claude.
 
 Plugins turned on in your claude.ai account (claude.ai/customize/plugins) are synced to every Claude Code where you sign in with that account; plugins installed from the command line are not added to the account. Whether this private marketplace can be added there has not been checked yet.
@@ -186,11 +188,11 @@ Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context`
 
 **Automatic, built in**: at each new session, tutor-ai checks in the background whether `main` has changed (`claude plugin marketplace update tutor-ai`, then `claude plugin update tutor@tutor-ai`, at most every 10 minutes, without slowing the start). When a new version was installed, the next message shows: *tutor-ai was updated in the background: type /reload-plugins*. Type it, or open a new session. Nothing to turn on, in every environment where the plugin is installed; it needs the `claude` command (in the PATH or in `~/.local/bin`). Last run: `~/.tutor/autoupdate.log`. Turn it off with `TUTOR_AUTOUPDATE=0`.
 
-What counts as a new version: **every commit merged into `main`**. The plugin has no `version` field on purpose, so its version is the commit (`claude plugin validate` warns about it; with a `version` field, users would stay on their copy until it is bumped). Pushing a branch or opening a pull request publishes nothing.
+What counts as a new version: **every commit merged into `main`**. The plugin has no `version` field in `plugin.json` on purpose: Claude Code then uses the commit as the version, so every merge reaches users (`claude plugin validate` warns about it; with a `version` field, users would stay on their copy until someone bumps it). That is why the plugin cache and `claude plugin list` show a commit such as `bd5472fcdc00`. The readable number lives in `tutor/VERSION` (for example `0.4.0`), bumped in each pull request; it is only for display and never blocks an update. Pushing a branch or opening a pull request publishes nothing.
 
 **Right away**: `/tutor:update` does the same update in front of you and shows the version running before. Then type `/reload-plugins` (a plugin cannot reload itself; `/tutor:off` then `/tutor:on` does not load a new version). Without the `claude` command (VS Code extension only), it prints the two commands to run in a terminal.
 
-**To check**: `/tutor:status` shows the version running (the commit), `claude plugin list` in a terminal the version installed.
+**To check**: `/tutor:status` and `/tutor:update` show the version running, for example `0.4.0 (bd5472fcdc00)`: the number, then the commit. `claude plugin list` in a terminal shows the commit installed.
 
 Claude Code also has its own auto-update (`/plugin` → **Marketplaces** → `tutor-ai` → enable auto-update), but it does not run when Claude starts: after the first message of a session it waits a random delay of up to 10 minutes. The built-in one above is faster; both can stay on. See [plugin loading and auto-update](https://code.claude.com/docs/en/plugins/loading).
 
