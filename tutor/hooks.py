@@ -28,7 +28,8 @@ _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
 
 
 def project_dir(data: dict) -> Path:
-    return Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd())
+    return state.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd")
+                              or os.getcwd())
 
 
 def bash_writes(command: str) -> bool:

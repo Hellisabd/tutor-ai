@@ -84,9 +84,9 @@ def line(project: Path, now: datetime) -> str:
 def project_from(data: dict) -> Path:
     """Project directory from the JSON Claude Code sends to the status line."""
     workspace = data.get("workspace") or {}
-    return Path(workspace.get("project_dir") or workspace.get("current_dir")
-                or data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR")
-                or os.getcwd())
+    return state.project_root(workspace.get("project_dir") or workspace.get("current_dir")
+                              or data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR")
+                              or os.getcwd())
 
 
 # --- installation in the Claude Code settings ---------------------------------

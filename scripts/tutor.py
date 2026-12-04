@@ -100,6 +100,10 @@ def _cmd_on(project: Path) -> int:
         print("tutor-ai: project not configured yet; run the setup first "
               "(the deadline is required).")
         return 1
+    if (project / state.MARKER).is_dir():
+        print(f"tutor-ai: {project} holds the tutor-ai data folder ({state.MARKER}/): "
+              "it cannot be activated. Open Claude in your project folder.")
+        return 1
     state.is_active(project)  # migrates a legacy marker if there is one
     (project / state.MARKER).touch()
     state.ensure_gitignored(project, state.MARKER)
@@ -148,7 +152,7 @@ def _cmd_update() -> int:
 def _cmd_off(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     marker = project / state.MARKER
-    if marker.exists():
+    if marker.is_file():
         marker.unlink()
         print("tutor-ai disabled for this project.")
     else:
@@ -243,7 +247,8 @@ def _cmd_statusline(args) -> int:
     try:  # called by Claude Code every second: never fail, never print errors
         raw = sys.stdin.read() if not sys.stdin.isatty() else ""
         data = json.loads(raw or "{}")
-        project = Path(args.project) if args.project else indicator.project_from(data)
+        project = (state.project_root(args.project) if args.project
+                   else indicator.project_from(data))
         text = indicator.line(project, datetime.now())
     except Exception:
         return 0
@@ -283,7 +288,8 @@ def main(argv: list[str] | None = None) -> int:
         return hooks.main([args.name])
     if args.command == "statusline":
         return _cmd_statusline(args)
-    project = Path(args.project or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    project = state.project_root(args.project or os.environ.get("CLAUDE_PROJECT_DIR")
+                                 or os.getcwd())
     if args.command == "config":
         return _cmd_config(project, _settings_from(args))
     if args.command == "on":
@@ -310,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
                     and context.check(project)["status"] in ("missing", "empty")
                     and rewrite.ai_allowed(project, now)[0]):
                 state.open_exchange(project, now)
+            print(f"Project root (git repository root): {project}\n"
+                  f"Write the context to this exact file: {project / context.FILENAME}\n")
             print(context.guide())
             return 0
         return _cmd_context(project)
