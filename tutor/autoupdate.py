@@ -122,10 +122,12 @@ def _copies() -> set[str]:
 
 def start(now: datetime) -> bool:
     """Start the background update unless turned off or run recently."""
-    if os.environ.get("TUTOR_AUTOUPDATE", "1") == "0" or not installed_copy():
+    if os.environ.get("TUTOR_AUTOUPDATE", "1") == "0":
         return False
+    if not (installed_copy() or (PLUGIN_ROOT / ".git").exists()):
+        return False  # a development copy loaded with --plugin-dir, not a clone
     try:
-        if not find_claude() or not _claim(state.home(), now):
+        if not _claim(state.home(), now):
             return False
         script = PLUGIN_ROOT / "scripts" / "tutor.py"
         subprocess.Popen([sys.executable, str(script), "autoupdate"],
@@ -169,25 +171,61 @@ def _claim(home: Path, now: datetime) -> bool:
             pass
 
 
-def background() -> int:
-    """Body of the detached process: update, then leave a notice if a new
-    version was installed."""
-    claude = find_claude()
-    if not claude:
-        return 0
-    lines: list[str] = []
-    before = _copies()
-    ok, out = run_updates(claude, lines.append)
-    low = out.lower()
-    newer = ok and (bool(_copies() - before)
-                    or ("updated" in low and "already" not in low))
+REPO_URL = "https://github.com/Hellisabd/tutor-ai"
+
+
+def latest_commit() -> str:
+    """Commit of `main` on GitHub (git ls-remote, no sign-in), or ""."""
+    url = os.environ.get("TUTOR_REPO_URL", REPO_URL)
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        home = state.home()
-        (home / LOG).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        r = subprocess.run(["git", "ls-remote", url, "refs/heads/main"], capture_output=True,
+                           text=True, timeout=20, stdin=subprocess.DEVNULL, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    sha = r.stdout.split()[0] if r.returncode == 0 and r.stdout.split() else ""
+    return sha if len(sha) >= 12 else ""
+
+
+def running_commit() -> str:
+    """Commit of the copy running now: the cache folder name, or the HEAD of a
+    local clone; "" for a development copy."""
+    return PLUGIN_ROOT.name if installed_copy() else _local_commit()
+
+
+def _write_notice(data: dict) -> None:
+    home = state.home()
+    tmp = home / (NOTICE + ".tmp")
+    tmp.write_text(json.dumps({"root": str(PLUGIN_ROOT), **data}), encoding="utf-8")
+    os.replace(tmp, home / NOTICE)
+
+
+def background() -> int:
+    """Body of the detached process: update the installed copy, then leave a
+    notice: "updated" (type /reload-plugins), or "outdated" when the copy
+    running is behind `main` and could not be updated here."""
+    lines: list[str] = []
+    latest = latest_commit()
+    running = running_commit()
+    lines.append(f"running {running or '?'}, latest on main {latest[:12] or '?'}")
+    newer = False
+    claude = find_claude()
+    if installed_copy() and claude:
+        before = _copies()
+        ok, out = run_updates(claude, lines.append)
+        low = out.lower()
+        newer = ok and (bool(_copies() - before)
+                        or ("updated" in low and "already" not in low))
+    if installed_copy() and latest and latest[:12] != running \
+            and (PLUGIN_ROOT.parent / latest[:12]).is_dir():
+        newer = True  # the latest copy is installed: this session only needs a reload
+    try:
+        (state.home() / LOG).write_text("\n".join(lines) + "\n", encoding="utf-8")
         if newer:
-            tmp = home / (NOTICE + ".tmp")
-            tmp.write_text(json.dumps({"root": str(PLUGIN_ROOT)}), encoding="utf-8")
-            os.replace(tmp, home / NOTICE)
+            _write_notice({"kind": "updated"})
+        elif latest and running and not latest.startswith(running):
+            _write_notice({"kind": "outdated", "running": running, "latest": latest[:12],
+                           "clone": "" if installed_copy() else str(PLUGIN_ROOT)})
     except OSError:
         pass
     return 0
@@ -207,5 +245,11 @@ def pop_notice() -> str:
         path.unlink()
     except (OSError, ValueError):
         return ""
+    if data.get("kind") == "outdated":
+        where = (f"run `git pull` in {data['clone']}, then type /reload-plugins"
+                 if data.get("clone") else
+                 "type /tutor:update, then /reload-plugins")
+        return (f"tutor-ai is out of date (running {data.get('running', '?')}, latest "
+                f"{data.get('latest', '?')}): {where}.")
     return ("tutor-ai was updated in the background: type /reload-plugins to "
             "use the new version (or open a new session).")

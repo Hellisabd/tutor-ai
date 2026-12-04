@@ -258,8 +258,10 @@ class AutoUpdateTest(unittest.TestCase):
 
     def test_not_started_outside_the_plugin_cache(self):
         from datetime import datetime
+        from unittest import mock
         self.assertFalse(self.au.installed_copy())
-        self.assertFalse(self.au.start(datetime(2026, 12, 2, 10)))
+        with mock.patch.object(self.au, "PLUGIN_ROOT", Path(self.home.name) / "copy"):
+            self.assertFalse(self.au.start(datetime(2026, 12, 2, 10)))
         number = (Path(self.au.PLUGIN_ROOT) / "tutor" / "VERSION").read_text().strip()
         self.assertRegex(number, r"^\d+\.\d+\.\d+$")
         from unittest import mock
@@ -267,6 +269,27 @@ class AutoUpdateTest(unittest.TestCase):
             self.assertEqual(self.au.version(), f"{number} (dev)")
         with mock.patch.object(self.au, "_local_commit", return_value="abc123def456"):
             self.assertEqual(self.au.version(), f"{number} (abc123def456)")
+
+    def test_outdated_notice(self):
+        from unittest import mock
+        with mock.patch.object(self.au, "latest_commit", return_value="bbbbbbbbbbbb1234"), \
+                mock.patch.object(self.au, "running_commit", return_value="aaaaaaaaaaaa"), \
+                mock.patch.object(self.au, "installed_copy", return_value=True), \
+                mock.patch.object(self.au, "find_claude", return_value=None):
+            self.au.background()
+        msg = self.au.pop_notice()
+        self.assertIn("out of date", msg)
+        self.assertIn("/tutor:update", msg)
+        with mock.patch.object(self.au, "latest_commit", return_value="aaaaaaaaaaaa1234"), \
+                mock.patch.object(self.au, "running_commit", return_value="aaaaaaaaaaaa"), \
+                mock.patch.object(self.au, "find_claude", return_value=None):
+            self.au.background()
+        self.assertEqual(self.au.pop_notice(), "")  # up to date: nothing
+        with mock.patch.object(self.au, "latest_commit", return_value="bbbbbbbbbbbb1234"), \
+                mock.patch.object(self.au, "running_commit", return_value="aaaaaaaaaaaa"), \
+                mock.patch.object(self.au, "find_claude", return_value=None):
+            self.au.background()  # a local clone
+        self.assertIn("git pull", self.au.pop_notice())
 
     def test_started_then_throttled(self):
         from datetime import datetime, timedelta
@@ -284,6 +307,10 @@ class AutoUpdateTest(unittest.TestCase):
 
     def test_notice_shown_once_and_only_to_the_old_copy(self):
         from unittest import mock
+        for name, value in (("latest_commit", ""), ("installed_copy", True)):
+            p = mock.patch.object(self.au, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
         with mock.patch.object(self.au, "find_claude", return_value="/bin/claude"), \
                 mock.patch.object(self.au, "run_updates", return_value=(True, "Plugin updated")):
             self.au.background()
