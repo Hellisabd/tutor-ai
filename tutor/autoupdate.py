@@ -193,6 +193,23 @@ def running_commit() -> str:
     return PLUGIN_ROOT.name if installed_copy() else _local_commit()
 
 
+def _clone_behind(latest: str) -> bool:
+    """For a local clone: True only when it is on `main` and behind GitHub
+    (a feature branch or a clone ahead of `main` is not "out of date")."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(PLUGIN_ROOT), *args], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL)
+    try:
+        if git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != "main":
+            return False
+        if git("cat-file", "-e", latest + "^{commit}").returncode != 0:
+            return True  # GitHub has a commit this clone has never fetched
+        return git("merge-base", "--is-ancestor", "HEAD", latest).returncode == 0 \
+            and git("rev-parse", "HEAD").stdout.strip() != latest
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _write_notice(data: dict) -> None:
     home = state.home()
     tmp = home / (NOTICE + ".tmp")
@@ -223,7 +240,8 @@ def background() -> int:
         (state.home() / LOG).write_text("\n".join(lines) + "\n", encoding="utf-8")
         if newer:
             _write_notice({"kind": "updated"})
-        elif latest and running and not latest.startswith(running):
+        elif latest and running and not latest.startswith(running) \
+                and (installed_copy() or _clone_behind(latest)):
             _write_notice({"kind": "outdated", "running": running, "latest": latest[:12],
                            "clone": "" if installed_copy() else str(PLUGIN_ROOT)})
     except OSError:

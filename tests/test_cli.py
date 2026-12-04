@@ -287,9 +287,16 @@ class AutoUpdateTest(unittest.TestCase):
         self.assertEqual(self.au.pop_notice(), "")  # up to date: nothing
         with mock.patch.object(self.au, "latest_commit", return_value="bbbbbbbbbbbb1234"), \
                 mock.patch.object(self.au, "running_commit", return_value="aaaaaaaaaaaa"), \
-                mock.patch.object(self.au, "find_claude", return_value=None):
-            self.au.background()  # a local clone
+                mock.patch.object(self.au, "find_claude", return_value=None), \
+                mock.patch.object(self.au, "_clone_behind", return_value=True):
+            self.au.background()  # a local clone behind main
         self.assertIn("git pull", self.au.pop_notice())
+        with mock.patch.object(self.au, "latest_commit", return_value="bbbbbbbbbbbb1234"), \
+                mock.patch.object(self.au, "running_commit", return_value="aaaaaaaaaaaa"), \
+                mock.patch.object(self.au, "find_claude", return_value=None), \
+                mock.patch.object(self.au, "_clone_behind", return_value=False):
+            self.au.background()  # a feature branch or a clone ahead of main
+        self.assertEqual(self.au.pop_notice(), "")
 
     def test_started_then_throttled(self):
         from datetime import datetime, timedelta
