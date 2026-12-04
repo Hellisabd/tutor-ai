@@ -150,6 +150,10 @@ class TestHooks(HooksBase):
         self.assertEqual(hooks.autostart_quota_used(self.proj, NOON), "")
         self.assertIn("a.py", hooks.autostart_quota_used(self.proj, AFTER))
         self.assertEqual(self.day(AFTER)["test"]["status"], "running")
+        # the test commands are never blocked, even with the quota used up
+        for cmd in ("/tutor:done", "/tutor:status", "/tutor:test"):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=cmd), AFTER)
+            self.assertIsNone(out, cmd)
 
     def test_no_autostart_before_hour(self):
         self.activate()
