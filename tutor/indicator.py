@@ -60,7 +60,7 @@ def test_info(project: Path, now: datetime) -> str:
     if day.get("bypass") or status == "cancelled":
         return "absent today: no test"
     if status == "skipped":
-        return "no test today (no block found)"
+        return "no test today (why: /tutor:status)"
     left_days = state.days_left(project, now.date())
     if left_days is not None and left_days < 0:
         return "deadline passed: no more tests"

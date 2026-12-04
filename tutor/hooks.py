@@ -105,6 +105,8 @@ def on_prompt(data: dict, now: datetime,
             f"{remaining} left after it. The plugin shows this counter to the "
             "user: do not announce it yourself; if they ask, give exactly "
             "these numbers.")}}
+    if message:  # Claude knows it too, if the student asks why
+        out["hookSpecificOutput"]["additionalContext"] += "\n" + message
     notes = [message] if message else []  # e.g. the test was skipped: say why
     if remaining == 1:
         notes.append("only 1 prompt left today.")

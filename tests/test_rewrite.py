@@ -3,6 +3,7 @@ import random
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -251,6 +252,12 @@ class TestRewrite(RewriteBase):
         self.assertEqual(test["status"], "skipped")
         self.assertIn("no block of", test["reason"])
         self.assertIn(test["reason"], msg)
+
+    def test_skip_reason_when_all_blocks_passed(self):
+        with mock.patch.object(rewrite.history, "passed_filter",
+                               return_value=lambda f, lines: True):
+            msg = rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertIn("already been passed", msg)
 
     def test_skip_reason_without_git_email(self):
         self.file.write_text("x = 1\n")

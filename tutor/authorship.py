@@ -188,5 +188,8 @@ def skip_reason(project: Path, cfg: dict) -> str:
     if not candidate_files(project, cfg):
         return ("no file of the chosen technologies (see /tutor:config, "
                 "or .tutorignore)")
+    if pick_block(project, random.Random(0), cfg) is not None:
+        return ("every block of your own code has already been passed "
+                "(passed blocks are never deleted again): write new code")
     return (f"no block of {min_l} to {max_l} lines written by you was found "
             f"(lines whose git author is {email}, or not committed yet)")
