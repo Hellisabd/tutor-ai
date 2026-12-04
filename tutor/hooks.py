@@ -68,7 +68,12 @@ def _autostart(project: Path, now: datetime, rng) -> str:
             return ""
     elif test is not None:
         return ""
+    lock = state._project_dir(project) / "test_start.lock"
+    if not _take_lock(lock, now):
+        return ""  # another session or status line is starting it right now
     try:
+        if state.load_day(project, now.date()).get("test", test) != test:
+            return ""  # started meanwhile
         return rewrite.start_test(project, now, rng or random.Random())
     except Exception as error:  # a failing test must not disable the rest
         sys.stderr.write(traceback.format_exc())
@@ -76,6 +81,31 @@ def _autostart(project: Path, now: datetime, rng) -> str:
             return reschedule.record_crash(project, now, error)
         except Exception:
             return ""
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+def _take_lock(lock: Path, now: datetime) -> bool:
+    """One test start at a time across sessions and status lines; a lock
+    older than 2 minutes is a leftover of a killed process."""
+    for _ in range(2):
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            try:
+                age = now.timestamp() - lock.stat().st_mtime
+                if age < 120:
+                    return False
+                lock.unlink()
+            except OSError:
+                return False
+        except OSError:
+            return True  # no data folder lock possible: start anyway
+    return False
 
 
 def autostart_quota_used(project: Path, now: datetime) -> str:
@@ -88,7 +118,8 @@ def autostart_quota_used(project: Path, now: datetime) -> str:
     if day.get("prompts", 0) < state.load_config(project)["quota"]:
         return ""
     message = _autostart(project, now, None)
-    if message:
+    test = state.load_day(project, now.date()).get("test") or {}
+    if message and test.get("status") == "running":
         state.log(project, "test_autostart_quota_used")
     return message
 

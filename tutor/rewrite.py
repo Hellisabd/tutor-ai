@@ -413,8 +413,8 @@ def note_missed_days(project: Path, now: datetime, back: int = 7) -> None:
     student used Claude (their day file exists), once per day."""
     for n in range(1, back + 1):
         when = now.date() - timedelta(days=n)
-        if not state.day_file_exists(project, when):
-            continue
+        if not state.day_file_readable(project, when):
+            continue  # no use that day, or a damaged file: never rewrite it
         day = state.load_day(project, when)
         if day.get("test") is not None or day.get("bypass"):
             continue

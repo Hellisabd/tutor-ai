@@ -155,6 +155,15 @@ class TestHooks(HooksBase):
             out, _, _ = hooks.on_prompt(dict(self.data, prompt=cmd), AFTER)
             self.assertIsNone(out, cmd)
 
+    def test_one_test_start_at_a_time(self):
+        self.activate()
+        lock = state._project_dir(self.proj) / "test_start.lock"
+        lock.write_text("")  # another session is starting it
+        self.assertEqual(hooks._autostart(self.proj, datetime.now().replace(hour=14, minute=5), None), "")
+        self.assertIsNone(self.day(datetime.now())["test"])
+        self.assertEqual(self.proj.joinpath("a.py").read_text().count("TUTOR"), 0)
+        lock.unlink()
+
     def test_no_autostart_before_hour(self):
         self.activate()
         hooks.on_prompt(dict(self.data, prompt="hi"), NOON, rng=random.Random(1))
