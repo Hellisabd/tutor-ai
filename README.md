@@ -191,6 +191,7 @@ Known ways around the daily test, each leaving only a trace in the journal (`~/.
 - **Breaking the cause of a skip on purpose.** For example, empty `git config user.email` before the test hour. The test is skipped. Once it is fixed, the new time can be up to 2 hours later; breaking the cause again pushes the test back cycle after cycle, until midnight. Trace: repeated `test_skipped` and `test_offered`, without `test_started`.
 - **A fix late in the evening.** At 23:40 the new time is 23:59 at the latest, and the offer is lost at midnight.
 - **Short free prompts during an offer.** "non", "42" or an "ok" answering something else count as answers to the proposed time (2 a day at most). Trace: `prompt_time_answer`.
+- **Deleting or damaging the day file** (`~/.tutor/<id>/YYYY-MM-DD.json`) resets the day: prompt count, skip, new chance after a crash. Trace: the journal is kept.
 - **Recording a late time yourself** with `run.sh schedule HH:MM` in a terminal. Trace: `test_scheduled`.
 
 ## Using the CLI directly

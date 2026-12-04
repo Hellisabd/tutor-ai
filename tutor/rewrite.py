@@ -108,6 +108,9 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     day = state.load_day(project, today)
     if day.get("bypass"):
         return "Absence declared today: no rewrite test."
+    if day.get("test") and day["test"].get("status") == "skipped":
+        return (f"Today's rewrite test was skipped: {day['test'].get('reason', '?')}. "
+                "/tutor:status tells you more.")
     if day.get("test") and day["test"].get("status") != "offered":
         return "A rewrite test already exists today."
     _expire_review(project, now)
