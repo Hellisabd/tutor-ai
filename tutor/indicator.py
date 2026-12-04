@@ -59,6 +59,8 @@ def test_info(project: Path, now: datetime) -> str:
         return "test passed today"
     if day.get("bypass") or status == "cancelled":
         return "absent today: no test"
+    if status == "offered":
+        return f"test at {str(test.get('at', ''))[11:16]} (new time)"
     if status == "skipped":
         return "no test today (why: /tutor:status)"
     left_days = state.days_left(project, now.date())
