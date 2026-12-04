@@ -351,6 +351,10 @@ def _default_day() -> dict:
     return {"prompts": 0, "test": None, "blocked": False, "bypass": False}
 
 
+def day_file_exists(project: Path, when: date) -> bool:
+    return (_project_dir(project) / f"{when.isoformat()}.json").is_file()
+
+
 def load_day(project: Path, today: date) -> dict:
     path = _project_dir(project) / f"{today.isoformat()}.json"
     data = _default_day()

@@ -17,7 +17,8 @@ from tutor import (authorship, autoupdate, context, history, hooks, indicator, r
                    rewrite, state, techs)
 
 
-_STATUS = {"offered": "new time proposed", "running": "running", "review": "under review by Claude", "passed": "passed", "failed": "failed",
+_STATUS = {"missed": "not taken (no prompt after the test hour)",
+           "offered": "new time proposed", "running": "running", "review": "under review by Claude", "passed": "passed", "failed": "failed",
            "skipped": "skipped", "cancelled": "cancelled", "none": "not started yet"}
 
 
@@ -255,7 +256,12 @@ def _cmd_statusline(args) -> int:
         data = json.loads(raw or "{}")
         project = (state.project_root(args.project) if args.project
                    else indicator.project_from(data))
-        text = indicator.line(project, datetime.now())
+        now = datetime.now()
+        try:  # quota used up: no prompt will come, the test starts on its own
+            hooks.autostart_quota_used(project, now)
+        except Exception:
+            pass
+        text = indicator.line(project, now)
     except Exception:
         return 0
     if text:

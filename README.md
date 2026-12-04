@@ -138,7 +138,7 @@ A project's settings are set with `/tutor:on` then `/tutor:config`. They take pr
 
 ## The daily test
 
-From `test_hour` (14:00), your first prompt starts the test: never at 14:00 sharp, nor when a session opens, so it only starts when you are there and ready. `/tutor:*` commands do not start it. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
+From `test_hour` (14:00), your first prompt starts the test: never at 14:00 sharp, nor when a session opens, so it only starts when you are there and ready. `/tutor:*` commands do not start it. **Exception: quota used up.** No prompt will come, so the test starts on its own at the test hour, through the status line (`/tutor:statusline`), which then shows `test running (file line N): MM:SS left`. Without the status line, it starts at your next prompt. A day with no prompt after the test hour has no test: the next session writes `test_missed` in the journal for that day. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
 
 When no block can be picked, the test is skipped and you see why, after your prompt. `/tutor:status` repeats the reason.
 

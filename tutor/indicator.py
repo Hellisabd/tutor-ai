@@ -50,7 +50,8 @@ def test_info(project: Path, now: datetime) -> str:
         left = cfg["time_limit_min"] * 60 - (now - started).total_seconds()
         if left <= 0:
             return "test time is up: run /tutor:done"
-        return f"test running: {_clock(left)} left"
+        where = f" ({test['file']} line {test.get('start', 0) + 1})" if test.get("file") else ""
+        return f"test running{where}: {_clock(left)} left"
     if status == "review":
         return "test under review by Claude (/tutor:done)"
     if status == "failed":

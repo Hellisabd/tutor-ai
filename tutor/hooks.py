@@ -78,6 +78,21 @@ def _autostart(project: Path, now: datetime, rng) -> str:
             return ""
 
 
+def autostart_quota_used(project: Path, now: datetime) -> str:
+    """Called by the status line (every second): once the daily quota is used
+    up, no prompt will start the test, so it starts at the test hour on its
+    own. Returns the message, or an empty string."""
+    if not state.is_active(project):
+        return ""
+    day = state.load_day(project, now.date())
+    if day.get("prompts", 0) < state.load_config(project)["quota"]:
+        return ""
+    message = _autostart(project, now, None)
+    if message:
+        state.log(project, "test_autostart_quota_used")
+    return message
+
+
 def _for_student(message: str) -> str:
     """The student-facing version of an autostart message."""
     if message.startswith(reschedule.OFFER_PREFIX):
@@ -91,6 +106,10 @@ def on_session_start(data: dict, now: datetime,
     if not state.is_active(project):
         return None, 0, ""
     indicator.remember_plugin_root()
+    try:
+        rewrite.note_missed_days(project, now)
+    except Exception:  # a journal line must never break the session
+        sys.stderr.write(traceback.format_exc())
     text = _rules() + "\n\n" + context.for_session(project)
     # No test starts here: a session also starts on resume, /clear or a
     # compaction, maybe while the student is away. The test waits for the
