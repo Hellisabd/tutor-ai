@@ -200,6 +200,8 @@ def _cmd_status(project: Path) -> int:
     print(f"Today's test: {label} "
           f"(automatic from {cfg['test_hour']}:00).")
     print(f"Now: {indicator.test_info(project, now)}.")
+    if test and test.get("status") == "skipped" and test.get("reason"):
+        print(f"Why no test: {test['reason']}.")
     if test and test.get("status") == "running":
         info = rewrite.running_info(project, test, now)
         print("  " + info[:1].upper() + info[1:] + ".")

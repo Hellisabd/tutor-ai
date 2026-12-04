@@ -72,6 +72,8 @@ def on_session_start(data: dict, now: datetime,
         text += "\n\n" + message
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
                                   "additionalContext": text}}
+    if message:  # the student sees it too, not only Claude
+        out["systemMessage"] = "tutor-ai: " + message
     return out, 0, ""
 
 
@@ -103,10 +105,13 @@ def on_prompt(data: dict, now: datetime,
             f"{remaining} left after it. The plugin shows this counter to the "
             "user: do not announce it yourself; if they ask, give exactly "
             "these numbers.")}}
+    notes = [message] if message else []  # e.g. the test was skipped: say why
     if remaining == 1:
-        out["systemMessage"] = "tutor-ai: only 1 prompt left today."
+        notes.append("only 1 prompt left today.")
     elif remaining == 0:
-        out["systemMessage"] = "tutor-ai: this was your last prompt today."
+        notes.append("this was your last prompt today.")
+    if notes:
+        out["systemMessage"] = "tutor-ai: " + " ".join(notes)
     return out, 0, ""
 
 
@@ -132,13 +137,16 @@ def _exchange_reply(project: Path, now: datetime, message: str,
                 "reason": (message + "\n\n" + reason).strip()}, 0, ""
     state.count_exchange_reply(project)
     state.log(project, "prompt_exchange", length=len(prompt), text=prompt[:80])
-    return {"hookSpecificOutput": {
+    out = {"hookSpecificOutput": {
         "hookEventName": "UserPromptSubmit",
         "additionalContext": (
             "tutor-ai: this reply belongs to the first guided context exchange "
             "and is not counted in the daily quota. Stay on the project context "
             "(see the guide); for any other help, say that the exchange must "
-            "be finished first.")}}, 0, ""
+            "be finished first.")}}
+    if message:  # e.g. the test was skipped: say why
+        out["systemMessage"] = "tutor-ai: " + message
+    return out, 0, ""
 
 
 def _is_context_file(project: Path, tool_input: dict) -> bool:

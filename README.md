@@ -140,6 +140,8 @@ A project's settings are set with `/tutor:on` then `/tutor:config`. They take pr
 
 From `test_hour` (14:00), the first prompt or the first session of the day starts the test. A block of 5 to 15 lines written by you (according to `git blame` and your `git config user.email`) is deleted from a file and replaced by a `TUTOR` marker. You must rewrite it without AI, then run `/tutor:done`.
 
+When no block can be picked, the test is skipped for the day and you see why, at the start of the session or after your prompt (for example: no `git config user.email`, no file of the chosen technologies, or no block of your own lines of the right size, often because your commits use another email than `git config user.email`). `/tutor:status` repeats the reason.
+
 Which code can be picked:
 
 - **Your lines**: lines `git blame` attributes to your `git config user.email`, plus lines not committed yet and files not tracked yet (written in your working copy). Untracked files ignored by `.gitignore` are never picked, and an untracked file must be of a known technology (no editor backups or leftovers). Symlinks are never followed.

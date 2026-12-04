@@ -128,12 +128,11 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     if not retest:
         picked = pick_block(project, rng, cfg, history.passed_filter(project))
     if picked is None:
-        day["test"] = {"status": "skipped"}
+        reason = authorship.skip_reason(project, cfg)
+        day["test"] = {"status": "skipped", "reason": reason}
         state.save_day(project, today, day)
-        state.log(project, "test_skipped")
-        return ("Test skipped today: no block of "
-                f"{cfg['min_lines']} to {cfg['max_lines']} lines written by you "
-                "was found.")
+        state.log(project, "test_skipped", reason=reason)
+        return f"Rewrite test skipped today: {reason}."
     rel, start, end = picked
     path = Path(project) / rel
     lines = _read_lines(path)

@@ -174,3 +174,19 @@ def pick_block(project: Path, rng: random.Random, cfg: dict, seen=None):
     if not candidates:
         return None
     return rng.choice(candidates)
+
+
+def skip_reason(project: Path, cfg: dict) -> str:
+    """Why `pick_block` found nothing, in words the student can act on."""
+    min_l, max_l = cfg.get("min_lines", 5), cfg.get("max_lines", 15)
+    if not is_git_repo(project):
+        return "this folder is not a git repository (run git init)"
+    email = user_email(project)
+    if not email:
+        return ("git has no user.email here, so your own lines cannot be told "
+                "apart (run git config user.email <the email of your commits>)")
+    if not candidate_files(project, cfg):
+        return ("no file of the chosen technologies (see /tutor:config, "
+                "or .tutorignore)")
+    return (f"no block of {min_l} to {max_l} lines written by you was found "
+            f"(lines whose git author is {email}, or not committed yet)")

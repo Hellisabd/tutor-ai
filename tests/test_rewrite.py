@@ -247,8 +247,17 @@ class TestRewrite(RewriteBase):
         git(self.proj, "commit", "-qam", "tiny")
         msg = rewrite.start_test(self.proj, T0, random.Random(1))
         self.assertTrue(msg)
-        self.assertEqual(state.load_day(self.proj, T0.date())["test"],
-                         {"status": "skipped"})
+        test = state.load_day(self.proj, T0.date())["test"]
+        self.assertEqual(test["status"], "skipped")
+        self.assertIn("no block of", test["reason"])
+        self.assertIn(test["reason"], msg)
+
+    def test_skip_reason_without_git_email(self):
+        self.file.write_text("x = 1\n")
+        git(self.proj, "commit", "-qam", "tiny")
+        git(self.proj, "config", "user.email", "")
+        msg = rewrite.start_test(self.proj, T0, random.Random(1))
+        self.assertIn("user.email", msg)
 
     def test_bypass_refuses_start(self):
         rewrite.declare_absent(self.proj, T0)
