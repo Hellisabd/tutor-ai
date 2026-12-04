@@ -198,6 +198,7 @@ class TestUpdate(unittest.TestCase):
         with mock.patch("shutil.which", return_value=which), \
                 mock.patch.object(self.cli.Path, "home", return_value=Path(self.home.name)), \
                 mock.patch("subprocess.run", side_effect=fake_run), \
+                mock.patch("tutor.autoupdate._local_commit", return_value=""), \
                 mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), \
                 mock.patch("sys.stdout", buf):
             self.assertEqual(self.cli._cmd_update(), 0)
