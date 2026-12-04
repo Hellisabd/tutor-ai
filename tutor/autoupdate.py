@@ -50,16 +50,29 @@ def installed_copy() -> bool:
     return "/plugins/cache/" in PLUGIN_ROOT.as_posix()
 
 
+def _local_commit() -> str:
+    """Commit of a local clone loaded in place (a marketplace added from a
+    folder), or "" when it is not a git clone."""
+    if not (PLUGIN_ROOT / ".git").exists():
+        return ""
+    try:
+        r = subprocess.run(["git", "-C", str(PLUGIN_ROOT), "rev-parse", "--short=12", "HEAD"],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 def version() -> str:
     """The version running now, readable: the number in tutor/VERSION
     (bumped by hand, it does not decide updates), then the commit of the
-    installed copy (the cache folder name), or "dev" for a development copy.
+    installed copy (the cache folder name) or of a local clone, else "dev".
     For example "0.4.0 (bd5472fcdc00)"."""
     try:
         number = (PLUGIN_ROOT / "tutor" / "VERSION").read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
         number = ""
-    build = PLUGIN_ROOT.name if installed_copy() else "dev"
+    build = PLUGIN_ROOT.name if installed_copy() else _local_commit() or "dev"
     return f"{number} ({build})" if number else build
 
 
