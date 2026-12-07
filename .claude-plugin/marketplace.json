@@ -1,0 +1,12 @@
+{
+  "name": "tutor-ai",
+  "description": "Marketplace of the tutor plugin: a learning framework that limits AI use",
+  "owner": {"name": "Basile Grosjean"},
+  "plugins": [
+    {
+      "name": "tutor",
+      "source": "./",
+      "description": "Limits AI use (quota, no code written by the AI), builds a project context with the student and runs a daily test where they rewrite a block of their own code."
+    }
+  ]
+}
