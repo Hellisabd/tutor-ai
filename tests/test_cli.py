@@ -42,6 +42,20 @@ class TestCli(unittest.TestCase):
         self.assertTrue((self.proj / ".tutor").exists())
         self.assertIn(".tutor", (self.proj / ".gitignore").read_text().splitlines())
 
+    def test_on_takes_snapshot_kept_after_off(self):
+        self.init_git()
+        (self.proj / "main.py").write_text("x = 1\n")
+        r = self.run_cli("on", "--deadline", FUTURE)
+        self.assertIn("Start copy taken", r.stdout)
+        copy = self.proj / ".tutor-start" / "main.py"
+        self.assertTrue(copy.is_file())
+        self.assertIn(".tutor-start/", (self.proj / ".gitignore").read_text().splitlines())
+        (self.proj / "main.py").write_text("x = 2\n")
+        self.run_cli("off")
+        r = self.run_cli("on", "--deadline", FUTURE)
+        self.assertNotIn("Start copy taken", r.stdout)
+        self.assertEqual(copy.read_text(), "x = 1\n")
+
     def test_on_idempotent(self):
         self.init_git()
         (self.proj / ".gitignore").write_text("build/", encoding="utf-8")

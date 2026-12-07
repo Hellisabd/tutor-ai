@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 
 from tests.test_hooks import BODY, HooksBase, git
 from tutor import snapshot, state
@@ -55,6 +56,14 @@ class TestSnapshot(HooksBase):
         journal = (state._project_dir(self.proj) / "journal.jsonl").read_text()
         self.assertEqual(journal.count("start_snapshot"), 2)
 
+
+    def test_session_takes_missing_snapshot(self):
+        from tutor import hooks
+        self.activate()  # activated before 0.6.0: no copy
+        hooks.on_session_start(self.data, datetime(2026, 11, 30, 9, 0))
+        self.assertTrue(snapshot.exists(self.proj))
+        self.assertIn("first session after update",
+                      (state._project_dir(self.proj) / "journal.jsonl").read_text())
 
 
 NEW = ["def g(x):\n"] + [f"    z{i} = x * {i}\n" for i in range(8)] + ["    return x\n"]

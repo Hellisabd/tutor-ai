@@ -14,7 +14,7 @@ import random
 from datetime import datetime
 
 from tutor import (authorship, autoupdate, context, history, hooks, indicator, reschedule,
-                   rewrite, state, techs)
+                   rewrite, snapshot, state, techs)
 
 
 _STATUS = {"missed": "not taken (no prompt after the test hour)",
@@ -40,10 +40,7 @@ _FLAGS = {"deadline": "deadline", "max_lines": "max_lines", "quota": "quota",
 def _settings_from(args) -> dict:
     settings = {key: getattr(args, flag) for flag, key in _FLAGS.items()
                 if getattr(args, flag) is not None}
-    if args.techs is not None:
-        names = [n for n in args.techs.split(",") if n.strip()]
-        settings["techs"] = [techs.canonical(n) or n.strip() for n in names]
-    return settings
+    return settings  # --techs is accepted but ignored since 0.6.0
 
 
 def _describe(project: Path, today) -> list[str]:
@@ -55,11 +52,12 @@ def _describe(project: Path, today) -> list[str]:
         deadline = f"{cfg['deadline']} (passed: no more tests)"
     else:
         deadline = f"{cfg['deadline']} (D-{left})"
-    chosen = techs.sanitize(cfg.get("techs"))
     patterns = techs.load_ignore(project)
+    start = ("copy taken (" + snapshot.FOLDER + "/)" if snapshot.exists(project)
+             else "copy taken at activation")
     return [f"Deadline: {deadline}",
-            "Technologies tested: " + (", ".join(chosen) if chosen
-                                       else "all (choose some with /tutor:config)"),
+            "Code tested: only what you write after activation, any language "
+            f"({start})",
             f"Excluded by {techs.IGNORE_FILE}: " + (", ".join(patterns) if patterns
                                                     else "nothing"),
             f"Deleted block: {cfg['min_lines']} to {cfg['max_lines']} lines",
@@ -108,6 +106,9 @@ def _cmd_on(project: Path) -> int:
         return 1
     state.is_active(project)  # migrates a legacy marker if there is one
     (project / state.MARKER).touch()
+    if snapshot.ensure(project, "activation"):
+        print(f"Start copy taken ({snapshot.FOLDER}/, git-ignored): the daily test "
+              "only uses code you write from now on.")
     state.ensure_gitignored(project, state.MARKER)
     state.ensure_gitignored(project, context.FILENAME)
     print("tutor-ai enabled for this project. Run /tutor:status to see your quota.")
@@ -240,9 +241,8 @@ def _cmd_techs(project: Path) -> int:
     else:
         print("Technologies found (files): "
               + ", ".join(f"{t} ({n})" for t, n in found.items()) + ".")
-    chosen = techs.sanitize(state.load_config(project).get("techs"))
-    print("Chosen for the daily test: " + (", ".join(chosen) if chosen else "none yet (all)") + ".")
-    print("Known names: " + ", ".join(techs.TECHS) + ".")
+    print("The daily test may use any of them: only the code written after "
+          "activation counts (exclude files with " + techs.IGNORE_FILE + ").")
     return 0
 
 
@@ -284,8 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quota", type=int)
     parser.add_argument("--test-hour", dest="test_hour", type=int)
     parser.add_argument("--time-limit", dest="time_limit", type=int, help="minutes")
-    parser.add_argument("--techs", help="technologies the daily test may pick from, "
-                                        "comma-separated (e.g. Docker,Python)")
+    parser.add_argument("--techs", help="ignored since 0.6.0 (was: technologies the daily test may pick from, "
+                                        "comma-separated (e.g. Docker,Python))")
     parser.add_argument("--install", action="store_true",
                         help="statusline: add it to the Claude Code settings")
     parser.add_argument("--remove", action="store_true",

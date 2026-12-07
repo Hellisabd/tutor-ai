@@ -11,7 +11,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from tutor import autoupdate, context, indicator, reschedule, rewrite, state
+from tutor import autoupdate, context, indicator, reschedule, rewrite, snapshot, state
 
 Result = tuple  # (stdout_json | None, exit_code, stderr)
 
@@ -138,6 +138,10 @@ def on_session_start(data: dict, now: datetime,
     if not state.is_active(project):
         return None, 0, ""
     indicator.remember_plugin_root()
+    try:  # projects activated before 0.6.0: the start is now
+        snapshot.ensure(project, "first session after update")
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
     try:
         rewrite.note_missed_days(project, now)
     except Exception:  # a journal line must never break the session

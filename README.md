@@ -98,7 +98,7 @@ The **first** time the context is built, your replies are **not counted** in the
 |---|---|
 | `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
 | `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
-| `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule, technologies tested) |
+| `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule) |
 | `/tutor:update` | Updates the plugin to its latest version; then type `/reload-plugins` to load it (settings, quota, test and context are kept) |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
@@ -142,7 +142,7 @@ From `test_hour` (14:00), your first prompt starts the test: never at 14:00 shar
 
 When no block can be picked, the test is skipped and you see why, after your prompt. `/tutor:status` repeats the reason.
 
-- **You can fix it** (not a git repository, no `git config user.email`, no file of the chosen technologies): fix it. The plugin checks again at your prompts, at most every 10 minutes. Once it is fixed, Claude proposes a new time for today's test, 30 minutes later, and you may pick another one up to 2 hours later. Answer in your own words. A prompt that contains **only** that answer (a time, "ok", "16h30 ça me va") is not counted in the quota, at most twice a day; a prompt that also asks something is counted. Without an answer, the proposed time stands. The test starts at your first prompt after that time.
+- **You can fix it** (not a git repository, no `git config user.email`, every file excluded by `.tutorignore`): fix it. The plugin checks again at your prompts, at most every 10 minutes. Once it is fixed, Claude proposes a new time for today's test, 30 minutes later, and you may pick another one up to 2 hours later. Answer in your own words. A prompt that contains **only** that answer (a time, "ok", "16h30 ça me va") is not counted in the quota, at most twice a day; a prompt that also asks something is counted. Without an answer, the proposed time stands. The test starts at your first prompt after that time.
 - **Every block of your code was already passed**: write new code; no new time is proposed that day.
 - **No block written by you**: often your commits use another email than `git config user.email` (check with `git log --format=%ae`). If they match, it is probably a bug: the message gives a link to a prefilled GitHub issue.
 - **The test crashed while starting**: it is recorded as skipped (no retry at every prompt), with a link to report it. A new time is proposed if it works again later, once a day: if it crashes again at that time, there is no other test that day.
@@ -153,8 +153,8 @@ The issue link only holds the plugin version, your system, the cause and the num
 Which code can be picked:
 
 - **Your lines**: lines `git blame` attributes to your `git config user.email`, plus lines not committed yet and files not tracked yet (written in your working copy). Untracked files ignored by `.gitignore` are never picked, and an untracked file must be of a known technology (no editor backups or leftovers). Symlinks are never followed.
-- **Chosen technologies only**: at the first `/tutor:on` (or with `/tutor:config`), you choose which technologies the test may touch among those found in the project (Docker, Shell, Makefile, C, C++, Python, Java, JavaScript, TypeScript, Go, Rust, C#, PHP, Kotlin, Swift, YAML). `tutor.py techs` lists what the project contains. Projects set up before 0.3.3 test every technology until you choose.
-- **Minus `.tutorignore`**: a file at the root of the project, same syntax as `.gitignore` (`src/provided/`, `*.java`, `**/utils.c`, `lib/utils.py`; `*` stops at `/`, `**` crosses folders; `!` is not supported). Put the files you were given there: they are never touched. You write it yourself. If the subject comes with files, add them to the repository first, at setup, so that they are listed from the start.
+- **Only code written since activation, any language**: `/tutor:on` takes a copy of the project's files in `.tutor-start/` at the root (added to `.gitignore`; text files up to 1 MB). A line is new when a diff against the copy of the same file shows it added or changed; a file missing from the copy is entirely new. **A block is picked only if all its lines are new and yours**: an old function you partly rewrote is never picked. The copy is kept through `/tutor:off` and `/tutor:on`. Projects activated before 0.6.0 get their copy at the first session after the update: code written before is no longer tested. There is no technology choice anymore (an old `techs` setting is ignored); `tutor.py techs` still lists what the project contains. In the first days, while there is not enough new code, the test is skipped ("not enough code written by you since the tutor was activated") and a new time is proposed once a block is possible.
+- **Minus `.tutorignore`** (for files added after activation that are not yours): a file at the root of the project, same syntax as `.gitignore` (`src/provided/`, `*.java`, `**/utils.c`, `lib/utils.py`; `*` stops at `/`, `**` crosses folders; `!` is not supported). Put the files you were given there: they are never touched. You write it yourself. If the subject comes with files, add them to the repository first, at setup, so that they are listed from the start.
 - **Logical blocks**: a function or loop body (braces), an indented block (Python, YAML), a paragraph (shell, Makefile), or for a Dockerfile a run of whole instructions inside a stage, blank lines and comments not counted, a multi-line instruction never cut.
 
 - Pass: at least 80% similarity with the original, within 30 minutes. The score is the best of three comparisons: line by line; token by token (spacing, line breaks, comments and quote style ignored); and token by token with the variables the block assigns replaced by their order of appearance (a consistent renaming of those variables does not count; keywords, functions, attributes and names from outside the block are never renamed). A test started before midnight can be finished after it.
@@ -192,6 +192,7 @@ Known ways around the daily test, each leaving only a trace in the journal (`~/.
 - **A fix late in the evening.** At 23:40 the new time is 23:59 at the latest, and the offer is lost at midnight.
 - **Short free prompts during an offer.** "non", "42" or an "ok" answering something else count as answers to the proposed time (2 a day at most). Trace: `prompt_time_answer`.
 - **Deleting or damaging the day file** (`~/.tutor/<id>/YYYY-MM-DD.json`) resets the day: prompt count, skip, new chance after a crash. Trace: the journal is kept.
+- **Editing or deleting `.tutor-start/`.** Editing the copy makes new code look old; deleting it takes a new copy at the next session, so the start moves to that day. Trace: a second `start_snapshot`.
 - **Recording a late time yourself** with `run.sh schedule HH:MM` in a terminal. Trace: `test_scheduled`.
 
 ## Using the CLI directly
@@ -200,7 +201,7 @@ Known ways around the daily test, each leaving only a trace in the journal (`~/.
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config` (`--techs Docker,Python`), `techs`, `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config`, `techs` (lists the technologies found), `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

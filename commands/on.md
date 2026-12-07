@@ -9,9 +9,6 @@ Project status:
 Project context:
 !`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" context --project "${CLAUDE_PROJECT_DIR}"`
 
-Technologies in the project:
-!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" techs --project "${CLAUDE_PROJECT_DIR}"`
-
 If the outputs above contain `TUTOR_PYTHON_MISSING`, stop here: show the student the message
 that follows it (Python 3 is required, how to install it, restart Claude Code). Do nothing else.
 
@@ -19,9 +16,7 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
 
 1. If the status above says "Project: configured.", run with Bash:
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}"`
-   then display its result as is. If the "Project status" above shows "Technologies tested: all", ask the questions
-   of step 2b, run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" config --project "${CLAUDE_PROJECT_DIR}" --techs A,B`,
-   display its result. Then go to step 5.
+   then display its result as is. Then go to step 5.
 
 2. Otherwise, ask the user these setup questions with AskUserQuestion
    (4 questions max per call: make a second call for the last one):
@@ -33,12 +28,9 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
    - Hour of the daily test: 10:00, 14:00 (default), 17:00.
    - Time to rewrite the block: 20, 30 (default), 45 minutes.
 
-2b. Then ask, with AskUserQuestion:
-   - Which technologies the daily test may delete code from (multiSelect): offer the
-     technologies found above, most files first (4 options max; the user can type others,
-     using the known names listed above). Explain that the test will only touch files of
-     these technologies, and that they can change it later with /tutor:config.
-   - Before this question, tell them in one sentence: if the subject comes with files
+2b. Then tell them in one sentence that the daily test will only use the code they write
+   from now on (any language): activation takes a copy of the project as it is.
+   - Before the next question, tell them in one sentence: if the subject comes with files
      (code given by the school, a template), they should add them to the repository now, so
      that they can be excluded from the test.
    - Whether some files of the project were given to them (by the school, a template):
@@ -48,7 +40,7 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
      this file yourself.
 
 3. Then run with Bash, with the chosen values:
-   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M --techs A,B`
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M`
 
 4. Display its result as is. If it refuses some settings, ask only the related questions again and rerun.
 
