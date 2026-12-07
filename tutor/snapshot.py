@@ -116,7 +116,7 @@ def push(project: Path) -> bool:
     return True
 
 
-def _record(project: Path) -> str | None:
+def _record(project: Path, message: str = "tutor-ai: project at activation") -> str | None:
     """A commit of the working tree, built in a temporary index, with no
     parent (pushing it never pushes the student's local commits). Untracked
     files that are binary or over 1 MB are left out."""
@@ -144,7 +144,7 @@ def _record(project: Path) -> str | None:
         tree = _git(project, "write-tree", env=env)
         if tree.returncode != 0:
             return None
-        args = ["commit-tree", tree.stdout.strip(), "-m", "tutor-ai: project at activation"]
+        args = ["commit-tree", tree.stdout.strip(), "-m", message]
         commit = _git(project, *args, env=env)
         return commit.stdout.strip() if commit.returncode == 0 else None
 
