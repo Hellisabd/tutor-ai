@@ -91,7 +91,7 @@ def mark_unsupported(project: Path, now: datetime) -> None:
     read the subject). Setting the subject again tries once more."""
     flag = state._project_dir(project) / UNSUPPORTED
     if not flag.exists():
-        flag.write_text("agent_type missing in PreToolUse input", encoding="utf-8")
+        flag.write_text("the reading agent could not be identified", encoding="utf-8")
         state.log(project, "bilan_unsupported",
                   reason="the subagent type is not given to the plugin")
     for day, data in _recent(project, now):
@@ -377,6 +377,9 @@ def status_text(project: Path, now: datetime) -> str:
     if unsupported(project):
         return "review off (this Claude Code does not tell which agent reads the subject)"
     day = current(project, now, write=False)
+    if day is not None and (state.find_running_test(project, now)
+                            or state.find_running_test(project, now, "review")):
+        return "review waits for the end of the test"
     if day is not None:
         return "review open" if day == now.date() else f"review of {day.isoformat()} open"
     data = load(project, now.date()) or {}

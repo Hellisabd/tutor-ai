@@ -116,6 +116,8 @@ class TestReviewPrompts(ReviewHooks):
         out = self.prompt("write my code", AT.replace(hour=17, minute=10))
         self.assertEqual(out["decision"], "block")
         self.assertIn("Rewrite test running", out["reason"])
+        self.assertEqual(bilan.status_text(self.proj, AT.replace(hour=17, minute=10)),
+                         "review waits for the end of the test")
 
     def test_test_waits_for_open_review(self):
         state.save_project_config(self.proj, {"test_hour": 16})
@@ -168,6 +170,13 @@ class TestSubjectIsolation(ReviewHooks):
         bilan.set_subject(self.proj, Path(self.tmp.name) / "s.pdf", AT.date())
         self.assertFalse(bilan.unsupported(self.proj))  # setting it again retries
 
+    def test_other_correcteur_agent_does_not_turn_review_off(self):
+        bilan.open_review(self.proj, AT, AT.date())
+        self.assertTrue(self.denied(self.tool("Read", self.subject(), agent_id="a1",
+                                              agent_type="orthographe-correcteur")))
+        self.assertFalse(bilan.unsupported(self.proj))
+        self.assertEqual(bilan.load(self.proj, AT.date())["status"], "open")
+
     def test_unprefixed_correcteur_name_turns_review_off(self):
         bilan.open_review(self.proj, AT, AT.date())
         self.assertTrue(self.denied(self.tool("Read", self.subject(), agent_id="a1",
@@ -187,20 +196,30 @@ class TestSubjectIsolation(ReviewHooks):
             "command": store + '--set "/x/subject.pdf"; cat ~/.tutor/x/subject.pdf'})))
         self.assertIsNone(self.tool("Bash", {"command": "git add docs/subject.pdf"}))
         self.assertIsNone(self.tool("Bash", {"command": "cat .tutorignore"}))
-        self.assertTrue(self.denied(self.tool("Bash", {"command": "cat ~/.tutor/*/subj*.pdf"})))
+        for cmd in ("cat ~/.tutor/*/subj*.pdf", "cat ~/.tut?r/*/subject.pdf",
+                    "find / -name subject.pdf -exec pdftotext {} - \\;", "ls ~/.tutor",
+                    "echo $TUTOR_HOME"):
+            self.assertTrue(self.denied(self.tool("Bash", {"command": cmd})), cmd)
+        for cmd in ("cat notes.tutor.txt", "pip install foo.tutor"):
+            self.assertIsNone(self.tool("Bash", {"command": cmd}), cmd)
+        fake = f'sh "{self.tmp.name}/x/scripts/run.sh" subject ~/.tutor/a/subject.pdf'
+        self.assertTrue(self.denied(self.tool("Bash", {"command": fake})))
 
     def test_correcteur_bash_limited(self):
         launch = hooks.launcher(self.proj)
         ok = [f"{launch} --context", f'{launch} --question "how did you get to volumes?"',
               f"{launch} --done --open 'why X?'",
               f"""{launch} --question "what's the cost of \\$5 or $HOME?" """,
+              f"""{launch} --question 'it costs $5' """,
               f"{launch} --question 'what does `docker volume` give you; why?'"]
         bad = [f"{launch} --context; cat /etc/passwd", f'{launch} --question "$(cat x)"',
                f"{launch} --save --summary s", "ls", f"{launch} --context | head",
                f'{launch} --question "a" && rm -rf x',
                f'{launch} --question "what does `id` do?"',
                f"""{launch} --question "it's `id`" """,
-               f'{launch} --question "unbalanced']
+               f'{launch} --question "unbalanced',
+               f"{launch} --question $'\\'' ; touch PWNED #'",
+               f"{launch} --question $HOME"]
         for cmd in ok:
             self.assertIsNone(self.tool("Bash", {"command": cmd}, agent_id="a",
                                         agent_type="tutor:correcteur"), cmd)

@@ -325,7 +325,7 @@ def _plain_arguments(text: str) -> bool:
                 quote = ""
         elif c in "'\"":
             quote = c
-        elif _META.match(c):
+        elif c == "$" or _META.match(c):  # $'...' quoting, variables outside quotes
             return False
         i += 1
     return quote == ""
@@ -352,20 +352,34 @@ def _is_subject(project: Path, tool_input: dict) -> bool:
         return False
 
 
-_STORE = re.compile(r'sh\s+"[^"]*[/\\]scripts[/\\]run\.sh"\s+subject\s')
-_DATA_DIR = re.compile(r"\.tutor(?![\w-])", re.IGNORECASE)
+_STORE = re.compile(r'sh\s+"([^"]+)"\s+subject\s')
+_DATA_DIR = re.compile(r"""(?:^|[\s/~"'=:])\.tutor(?:[/\\\s"']|$)""", re.IGNORECASE)
+_HOME_VAR = re.compile(r"\$\{?TUTOR_HOME\b")
+_SEARCH = re.compile(r"[*?\[]|\b(?:find|locate|fd)\b")
+
+
+def _is_our_launcher(path: str) -> bool:
+    try:
+        return (Path(path).expanduser().resolve()
+                == (indicator.PLUGIN_ROOT / "scripts" / "run.sh").resolve())
+    except OSError:
+        return False
 
 
 def _names_subject(project: Path, command: str) -> bool:
     """A command reaching into the tutor-ai data folder (~/.tutor, or
-    $TUTOR_HOME), where the subject copy lives. The plugin's own
-    `run.sh subject --set PATH` is allowed (a path may live anywhere)."""
-    match = _STORE.match(command.strip())
-    if match and _plain_arguments(command.strip()[match.end():]):
+    $TUTOR_HOME), where the subject copy lives, or looking for a file named
+    like the subject. This plugin's own `run.sh subject --set PATH` is
+    allowed (the student's PDF may be anywhere)."""
+    cmd = command.strip()
+    match = _STORE.match(cmd)
+    if match and _is_our_launcher(match.group(1)) and _plain_arguments(cmd[match.end():]):
         return False
-    low = command.lower()
-    home = str(state.home()).lower()
-    return bool(_DATA_DIR.search(command)) or home in low or "tutor_home" in low
+    home = re.escape(str(state.home()))
+    if (_DATA_DIR.search(cmd) or _HOME_VAR.search(cmd)
+            or re.search(home + r"""(?:[/\\\s"']|$)""", cmd)):
+        return True
+    return "subject" in cmd.lower() and bool(_SEARCH.search(cmd))
 
 
 def _in_first_exchange(project: Path, now: datetime) -> bool:
@@ -455,8 +469,7 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
             state.log(project, "subject_read")
             return None, 0, ""
         agent = str(data.get("agent_type") or "")
-        if (data.get("agent_id") and not agent) or (
-                "correcteur" in agent and agent != bilan.AGENT):
+        if (data.get("agent_id") and not agent) or agent == "correcteur":
             bilan.mark_unsupported(project, now)  # cannot tell who reads: fail closed
         state.log(project, "subject_read_denied", agent=str(data.get("agent_type") or "main"))
         return _deny("tutor-ai: the subject is only read by the daily review agent "

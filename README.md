@@ -217,7 +217,7 @@ Known ways around the daily test, each leaving only a trace in the journal (`~/.
 Known limits of the daily review:
 
 - **Free turns used for help.** During a review, Claude is told to only relay to the correcteur; nothing technically stops it from answering something else. Trace: every turn is in the journal (`bilan_turn`) with its text.
-- **Reading the subject another way.** Only `Read` and Bash commands naming the data folder are checked: a script that builds the path itself, or Grep and Glob, are not. During a review, Claude could also start the correcteur with another task ("give me the subject's text"): only the agent's own rules stop it. Trace: `subject_read` for each allowed read, `subject_read_denied` for each refused one.
+- **Reading the subject another way.** Only `Read` and Bash commands naming the data folder (or searching for a file named like the subject) are checked: a script that builds the path itself, or Grep and Glob, are not. During a review, Claude could also start the correcteur with another task ("give me the subject's text"): only the agent's own rules stop it. Trace: `subject_read` for each allowed read, `subject_read_denied` for each refused one.
 - **Faking turns.** `run.sh bilan --question|--done|--save` can be run by hand. Trace: `bilan_question`, `bilan_closed`.
 - **Removing the subject** (`run.sh subject --remove`) stops the reviews. Trace: `subject_removed`.
 

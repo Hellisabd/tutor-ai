@@ -284,6 +284,10 @@ def _cmd_bilan(project: Path, args) -> int:
     if args.context:
         print(bilan.context(project, now))
         return 0
+    if (state.find_running_test(project, now)
+            or state.find_running_test(project, now, "review")):
+        print("tutor-ai: the daily review waits for the end of the rewrite test.")
+        return 1
     day = bilan.current(project, now)
     if day is None:
         print("tutor-ai: no daily review is open.")
