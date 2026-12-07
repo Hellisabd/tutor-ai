@@ -65,6 +65,7 @@ def set_subject(project: Path, src: Path, today: date) -> str:
     since = subject_since(project) or today
     (state._project_dir(project) / "subject.json").write_text(
         json.dumps({"since": since.isoformat()}), encoding="utf-8")
+    _clear_unsupported(project)
     state.log(project, "subject_set")
     return ("Subject stored (only the daily review agent reads it): daily review "
             f"from {state.load_config(project)['bilan_hour']}:00.")
@@ -76,6 +77,7 @@ def remove_subject(project: Path) -> str:
             (state._project_dir(project) / name).unlink()
         except OSError:
             pass
+    _clear_unsupported(project)
     state.log(project, "subject_removed")
     return "Subject removed: no daily review any more."
 
@@ -84,12 +86,27 @@ def unsupported(project: Path) -> bool:
     return (state._project_dir(project) / UNSUPPORTED).exists()
 
 
-def mark_unsupported(project: Path) -> None:
+def mark_unsupported(project: Path, now: datetime) -> None:
+    """Fail closed: no more reviews, and the open one ends (it could never
+    read the subject). Setting the subject again tries once more."""
     flag = state._project_dir(project) / UNSUPPORTED
     if not flag.exists():
         flag.write_text("agent_type missing in PreToolUse input", encoding="utf-8")
         state.log(project, "bilan_unsupported",
                   reason="the subagent type is not given to the plugin")
+    for day, data in _recent(project, now):
+        if data.get("status") not in FINAL:
+            data["status"] = "abandoned"
+            data["reason"] = "review off: the subject cannot be read safely"
+            save(project, day, data)
+            state.log(project, "bilan_abandoned", day=day.isoformat(), reason="review off")
+
+
+def _clear_unsupported(project: Path) -> None:
+    try:
+        (state._project_dir(project) / UNSUPPORTED).unlink()
+    except OSError:
+        pass
 
 
 # ---- review files -------------------------------------------------------------
@@ -151,10 +168,19 @@ def close_stale(project: Path, now: datetime) -> None:
             state.log(project, "bilan_abandoned", day=day.isoformat())
 
 
-def current(project: Path, now: datetime) -> date | None:
-    """The day of the review that takes this prompt, if one is open."""
+def current(project: Path, now: datetime, write: bool = True) -> date | None:
+    """The day of the review that takes this prompt, if one is open. A review
+    put off comes back once its time has come (saved only when `write`: the
+    status line and /tutor:status only read)."""
     for day, data in _recent(project, now):
         status = data.get("status")
+        if status in FINAL:
+            continue
+        try:
+            if datetime.fromisoformat(str(data.get("opened_at"))).date() < now.date():
+                continue  # abandoned at midnight (closed at the next prompt)
+        except ValueError:
+            pass
         if status in ("open", "closing"):
             return day
         if status == "later":
@@ -163,8 +189,9 @@ def current(project: Path, now: datetime) -> date | None:
             except ValueError:
                 due_at = now
             if now >= due_at:
-                data["status"] = "open"
-                save(project, day, data)
+                if write:
+                    data["status"] = data.pop("before_later", "open")
+                    save(project, day, data)
                 return day
     return None
 
@@ -238,18 +265,20 @@ def set_status(project: Path, day: date, status: str, **fields) -> None:
 
 def later(project: Path, now: datetime, day: date) -> str:
     at = now + timedelta(minutes=LATER_MINUTES)
-    set_status(project, day, "later", at=at.isoformat(timespec="seconds"))
+    before = (load(project, day) or {}).get("status")
+    set_status(project, day, "later", at=at.isoformat(timespec="seconds"),
+               before_later="closing" if before == "closing" else "open")
     state.log(project, "bilan_later", day=day.isoformat())
     return (f"Daily review put off: it comes back at your first prompt after "
             f"{at.strftime('%H:%M')}.")
 
 
 def close(project: Path, now: datetime, day: date, status: str,
-          summary: str = "", open_questions: str = "") -> None:
+          summary: str = "", open_questions: str | None = None) -> None:
     fields = {"closed_at": now.isoformat(timespec="seconds")}
     if summary:
         fields["summary"] = summary
-    if open_questions:
+    if open_questions is not None:  # "" clears the correcteur's questions
         fields["open_questions"] = open_questions
     if status == "done":
         try:
@@ -305,9 +334,9 @@ def _diff(project: Path) -> tuple[str, str]:
     now = snapshot._record(project, "tutor-ai: project now")
     if not now:
         return label, "(no diff available)"
-    stat = snapshot._git(project, "diff", "--stat", base, now).stdout
-    diff = snapshot._git(project, "diff", base, now, "--", ".",
-                         f":(exclude){snapshot.SKIPPED}").stdout
+    paths = ["--", ".", f":(exclude){snapshot.SKIPPED}"]
+    stat = snapshot._git(project, "diff", "--stat", base, now, *paths).stdout
+    diff = snapshot._git(project, "diff", base, now, *paths).stdout
     if len(diff) > DIFF_MAX:
         diff = diff[:DIFF_MAX] + f"\n(diff cut at {DIFF_MAX} characters)"
     return label, (stat + "\n" + diff).strip() or "(no change)"
@@ -347,7 +376,7 @@ def status_text(project: Path, now: datetime) -> str:
         return "no review (no subject: /tutor:config)"
     if unsupported(project):
         return "review off (this Claude Code does not tell which agent reads the subject)"
-    day = current(project, now)
+    day = current(project, now, write=False)
     if day is not None:
         return "review open" if day == now.date() else f"review of {day.isoformat()} open"
     data = load(project, now.date()) or {}

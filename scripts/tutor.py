@@ -302,10 +302,8 @@ def _cmd_bilan(project: Path, args) -> int:
             print("tutor-ai: usage: bilan --save --summary \"the student's summary\" "
                   "[--open \"questions left open\"].")
             return 1
-        data = bilan.load(project, day) or {}
         bilan.close(project, now, day, "done", summary=args.summary.strip(),
-                    open_questions=(args.open if args.open is not None
-                                    else data.get("open_questions", "")))
+                    open_questions=args.open)
         print("Daily review saved. See you tomorrow.")
     else:
         print("tutor-ai: usage: bilan --context | --question TEXT | --done --open TEXT "

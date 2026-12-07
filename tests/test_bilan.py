@@ -112,6 +112,28 @@ class TestDue(BilanBase):
         self.assertIsNone(bilan.current(self.proj, tomorrow.replace(hour=9)))
         self.assertIn('"bilan_abandoned"', self.journal())
 
+    def test_open_review_not_current_after_midnight(self):
+        self.with_subject()
+        bilan.open_review(self.proj, DAY, DAY.date())
+        tomorrow = (DAY + timedelta(days=1)).replace(hour=9)
+        self.assertIsNone(bilan.current(self.proj, tomorrow, write=False))
+        self.assertIn("review at", bilan.status_text(self.proj, tomorrow))
+
+    def test_later_keeps_closing(self):
+        self.with_subject()
+        bilan.open_review(self.proj, DAY, DAY.date())
+        bilan.set_status(self.proj, DAY.date(), "closing")
+        bilan.later(self.proj, DAY, DAY.date())
+        self.assertEqual(bilan.current(self.proj, DAY.replace(hour=17, minute=1)), DAY.date())
+        self.assertEqual(bilan.load(self.proj, DAY.date())["status"], "closing")
+
+    def test_save_can_clear_open_questions(self):
+        self.with_subject()
+        bilan.open_review(self.proj, DAY, DAY.date())
+        bilan.set_status(self.proj, DAY.date(), "closing", open_questions="why?")
+        bilan.close(self.proj, DAY, DAY.date(), "done", summary="s", open_questions="")
+        self.assertEqual(bilan.load(self.proj, DAY.date())["open_questions"], "")
+
     def test_damaged_review_file(self):
         self.with_subject()
         bilan._path(self.proj, DAY.date()).write_text("{broken")
@@ -121,7 +143,7 @@ class TestDue(BilanBase):
 
     def test_unsupported_turns_review_off(self):
         self.with_subject()
-        bilan.mark_unsupported(self.proj)
+        bilan.mark_unsupported(self.proj, DAY)
         self.assertIsNone(bilan.due(self.proj, DAY))
         self.assertIn("review off", bilan.status_text(self.proj, DAY))
 

@@ -222,6 +222,9 @@ _META = re.compile(r"[;&|<>()\n`]")
 def _review_day(project: Path, now: datetime):
     """The day of the daily review open now, or None (never raises)."""
     try:
+        if (state.find_running_test(project, now)
+                or state.find_running_test(project, now, "review")):
+            return None  # the test comes first: the review waits for its end
         bilan.close_stale(project, now)
         return bilan.current(project, now)
     except Exception:
@@ -303,6 +306,31 @@ def _review_turn(project: Path, now: datetime, day, prompt: str) -> Result:
             "systemMessage": "tutor-ai: daily review (not counted in your prompts)."}, 0, ""
 
 
+def _plain_arguments(text: str) -> bool:
+    """True when the shell would only pass `text` as arguments: no command
+    substitution (`$(`, backticks) outside single quotes, and no chaining,
+    redirection or subshell outside quotes. Unbalanced quotes are refused."""
+    quote, i = "", 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            if c == "'":
+                quote = ""
+        elif c == "\\":
+            i += 1  # escaped character
+        elif c == "`" or text.startswith("$(", i):
+            return False
+        elif quote == '"':
+            if c == '"':
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif _META.match(c):
+            return False
+        i += 1
+    return quote == ""
+
+
 def _correcteur_command(project: Path, command: str) -> bool:
     """Only the review launcher, nothing chained, no substitution."""
     cmd = command.strip()
@@ -310,11 +338,8 @@ def _correcteur_command(project: Path, command: str) -> bool:
     if not cmd.startswith(prefix):
         return False
     rest = cmd[len(prefix):]
-    if "$" in rest or "`" in rest:  # expanded even inside double quotes
-        return False
-    if _META.search(_QUOTED.sub('""', rest)):
-        return False
-    return bool(re.match(r"\s+--(context|question|done)\b", rest))
+    return (_plain_arguments(rest)
+            and bool(re.match(r"\s+--(context|question|done)\b", rest)))
 
 
 def _is_subject(project: Path, tool_input: dict) -> bool:
@@ -327,24 +352,20 @@ def _is_subject(project: Path, tool_input: dict) -> bool:
         return False
 
 
-def _stores_subject(command: str) -> bool:
-    """`run.sh subject --set PATH` (the student's file may be named
-    subject.pdf too), alone, from this plugin."""
-    run = (indicator.PLUGIN_ROOT / "scripts" / "run.sh").as_posix()
-    cmd = command.strip()
-    prefix = f'sh "{run}" subject '
-    if not cmd.startswith(prefix):
-        return False
-    rest = cmd[len(prefix):]
-    return ("$" not in rest and "`" not in rest
-            and not _META.search(_QUOTED.sub('""', rest)))
+_STORE = re.compile(r'sh\s+"[^"]*[/\\]scripts[/\\]run\.sh"\s+subject\s')
+_DATA_DIR = re.compile(r"\.tutor(?![\w-])", re.IGNORECASE)
 
 
 def _names_subject(project: Path, command: str) -> bool:
-    low = command.lower()
-    if _stores_subject(command):
+    """A command reaching into the tutor-ai data folder (~/.tutor, or
+    $TUTOR_HOME), where the subject copy lives. The plugin's own
+    `run.sh subject --set PATH` is allowed (a path may live anywhere)."""
+    match = _STORE.match(command.strip())
+    if match and _plain_arguments(command.strip()[match.end():]):
         return False
-    return bilan.SUBJECT in low or str(state._project_dir(project)).lower() in low
+    low = command.lower()
+    home = str(state.home()).lower()
+    return bool(_DATA_DIR.search(command)) or home in low or "tutor_home" in low
 
 
 def _in_first_exchange(project: Path, now: datetime) -> bool:
@@ -433,8 +454,10 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
         if in_correcteur and _review_day(project, now) is not None:
             state.log(project, "subject_read")
             return None, 0, ""
-        if data.get("agent_id") and not data.get("agent_type"):
-            bilan.mark_unsupported(project)  # cannot tell who reads: fail closed
+        agent = str(data.get("agent_type") or "")
+        if (data.get("agent_id") and not agent) or (
+                "correcteur" in agent and agent != bilan.AGENT):
+            bilan.mark_unsupported(project, now)  # cannot tell who reads: fail closed
         state.log(project, "subject_read_denied", agent=str(data.get("agent_type") or "main"))
         return _deny("tutor-ai: the subject is only read by the daily review agent "
                      "(tutor:correcteur), during a review."), 0, ""
@@ -446,8 +469,9 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
             return _deny("tutor-ai: the correcteur may only run the review launcher "
                          "it was given, with nothing chained."), 0, ""
         if _names_subject(project, command):
-            return _deny("tutor-ai: commands naming the subject are refused; only "
-                         "the daily review agent reads it."), 0, ""
+            return _deny("tutor-ai: commands reaching the tutor-ai data folder are "
+                         "refused (it holds the subject, which only the daily review "
+                         "agent reads)."), 0, ""
     if name in ("Edit", "Write") and _is_context_file(project, tool_input):
         if in_correcteur:
             return _deny("tutor-ai: the correcteur writes nothing."), 0, ""

@@ -106,6 +106,17 @@ class TestReviewPrompts(ReviewHooks):
         self.assertNotIn("goal", out["reason"])
         self.assertIsNone(bilan.load(self.proj, AT.date()))
 
+    def test_review_waits_for_test_started_meanwhile(self):
+        self.open()
+        self.prompt("later")
+        day = self.day(AT)
+        day["test"] = {"status": "running", "started_at": AT.replace(hour=17).isoformat(),
+                       "file": "a.py", "start": 0}
+        state.save_day(self.proj, AT.date(), day)
+        out = self.prompt("write my code", AT.replace(hour=17, minute=10))
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("Rewrite test running", out["reason"])
+
     def test_test_waits_for_open_review(self):
         state.save_project_config(self.proj, {"test_hour": 16})
         bilan.open_review(self.proj, AT, AT.date())
@@ -152,6 +163,16 @@ class TestSubjectIsolation(ReviewHooks):
         bilan.open_review(self.proj, AT, AT.date())
         self.assertTrue(self.denied(self.tool("Read", self.subject(), agent_id="a1")))
         self.assertTrue(bilan.unsupported(self.proj))
+        self.assertEqual(bilan.load(self.proj, AT.date())["status"], "abandoned")
+        self.assertNotIn("decision", self.prompt("normal question") or {})
+        bilan.set_subject(self.proj, Path(self.tmp.name) / "s.pdf", AT.date())
+        self.assertFalse(bilan.unsupported(self.proj))  # setting it again retries
+
+    def test_unprefixed_correcteur_name_turns_review_off(self):
+        bilan.open_review(self.proj, AT, AT.date())
+        self.assertTrue(self.denied(self.tool("Read", self.subject(), agent_id="a1",
+                                              agent_type="correcteur")))
+        self.assertTrue(bilan.unsupported(self.proj))
 
     def test_bash_naming_subject_denied(self):
         for cmd in (f"pdftotext {bilan.subject_path(self.proj)} -",
@@ -163,15 +184,23 @@ class TestSubjectIsolation(ReviewHooks):
         store = f'sh "{(indicator.PLUGIN_ROOT / "scripts" / "run.sh").as_posix()}" subject '
         self.assertIsNone(self.tool("Bash", {"command": store + '--set "/home/me/subject.pdf"'}))
         self.assertTrue(self.denied(self.tool("Bash", {
-            "command": store + '--set "/x/subject.pdf"; cat /x/subject.pdf'})))
+            "command": store + '--set "/x/subject.pdf"; cat ~/.tutor/x/subject.pdf'})))
+        self.assertIsNone(self.tool("Bash", {"command": "git add docs/subject.pdf"}))
+        self.assertIsNone(self.tool("Bash", {"command": "cat .tutorignore"}))
+        self.assertTrue(self.denied(self.tool("Bash", {"command": "cat ~/.tutor/*/subj*.pdf"})))
 
     def test_correcteur_bash_limited(self):
         launch = hooks.launcher(self.proj)
         ok = [f"{launch} --context", f'{launch} --question "how did you get to volumes?"',
-              f"{launch} --done --open 'why X?'"]
+              f"{launch} --done --open 'why X?'",
+              f"""{launch} --question "what's the cost of \\$5 or $HOME?" """,
+              f"{launch} --question 'what does `docker volume` give you; why?'"]
         bad = [f"{launch} --context; cat /etc/passwd", f'{launch} --question "$(cat x)"',
                f"{launch} --save --summary s", "ls", f"{launch} --context | head",
-               f'{launch} --question "a" && rm -rf x']
+               f'{launch} --question "a" && rm -rf x',
+               f'{launch} --question "what does `id` do?"',
+               f"""{launch} --question "it's `id`" """,
+               f'{launch} --question "unbalanced']
         for cmd in ok:
             self.assertIsNone(self.tool("Bash", {"command": cmd}, agent_id="a",
                                         agent_type="tutor:correcteur"), cmd)

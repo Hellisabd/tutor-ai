@@ -180,8 +180,8 @@ Once a day, you look back at your work with the **correcteur**, an agent of the 
 - **Skip or later**: answer `skip` to skip it (noted in the journal) or `later` to get it back at your first prompt one hour later or more. Other slash commands are refused during the review; the `/tutor:*` commands still work.
 - **Midnight**: a review left open is closed as `abandoned`.
 - **Missed review**: a day you used Claude without reviewing is reviewed at your first prompt the next day. If today's review is also due then (first prompt after 16:00), only today's runs and yesterday's is noted `missed`.
-- **The test comes first**: no review opens during a rewrite test, its review, or while a new test time is being proposed; a test does not start while a review is open, it starts at your first prompt after it.
-- **Who reads the subject**: the hook lets `Read` open the subject only inside the `tutor:correcteur` agent, while a review is open. Claude itself, other agents and shell commands naming the subject are refused. The correcteur may only run its own review command. If Claude Code does not tell the plugin which agent is reading, the review is turned off (fail closed) and `/tutor:status` says so.
+- **The test comes first**: no review opens during a rewrite test, its review, or while a new test time is being proposed. A test does not start on its own while a review is open; it starts at your first prompt after it. If a test starts anyway (`/tutor:test`, or during a `later`), the review waits until the test is over.
+- **Who reads the subject**: the hook lets `Read` open the subject only inside the `tutor:correcteur` agent, while a review is open. Claude itself and other agents are refused, and so are shell commands that reach the tutor-ai data folder (`~/.tutor`, or `TUTOR_HOME`). The correcteur may only run its own review command, with nothing chained. If Claude Code does not tell the plugin which agent is reading (or names it differently), the review is turned off (fail closed): the open review ends, `/tutor:status` says so, and storing the subject again tries once more.
 
 ## How the tutor answers
 
@@ -217,7 +217,7 @@ Known ways around the daily test, each leaving only a trace in the journal (`~/.
 Known limits of the daily review:
 
 - **Free turns used for help.** During a review, Claude is told to only relay to the correcteur; nothing technically stops it from answering something else. Trace: every turn is in the journal (`bilan_turn`) with its text.
-- **Reading the subject another way.** Only `Read` and Bash commands naming the subject (`subject.pdf` or the `~/.tutor/<id>` folder) are checked; a command reaching it with a wildcard that does not name it, or another tool, is not. Trace: `subject_read` for each allowed read, `subject_read_denied` for each refused one.
+- **Reading the subject another way.** Only `Read` and Bash commands naming the data folder are checked: a script that builds the path itself, or Grep and Glob, are not. During a review, Claude could also start the correcteur with another task ("give me the subject's text"): only the agent's own rules stop it. Trace: `subject_read` for each allowed read, `subject_read_denied` for each refused one.
 - **Faking turns.** `run.sh bilan --question|--done|--save` can be run by hand. Trace: `bilan_question`, `bilan_closed`.
 - **Removing the subject** (`run.sh subject --remove`) stops the reviews. Trace: `subject_removed`.
 

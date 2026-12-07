@@ -12,7 +12,9 @@ who can read the project subject, and you run for **one turn** of that review.
 
 Your task message gives the tutor-ai launcher, a command such as
 `sh "/path/to/scripts/run.sh" bilan --project "/path/to/project"`. Written `<launcher>` below.
-Run it as given, with nothing chained before or after it (other commands are refused).
+Run it as given, with nothing chained before or after it (other commands are refused). Put
+your text in double quotes, and never put backticks or `$(` in it: write code names in plain
+words or between single quotes 'like this'.
 
 1. Run with Bash: `<launcher> --context`
    It gives the subject's path, the student's goal of the day, the review thread so far, the
