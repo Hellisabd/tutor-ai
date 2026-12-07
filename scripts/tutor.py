@@ -115,7 +115,8 @@ def _cmd_on(project: Path) -> int:
         print(f"Start recorded in the git tag {snapshot.tag_name(project)} "
               + ("(pushed to origin)" if pushed else
                  "(not pushed yet: retried at the next session)")
-              + ": the daily test only uses code you write from now on.")
+              + ": the daily test only uses code you write from now on. Note: a file "
+              "renamed or moved later counts as new code, so it can be tested.")
     state.ensure_gitignored(project, state.MARKER)
     state.ensure_gitignored(project, context.FILENAME)
     print("tutor-ai enabled for this project. Run /tutor:status to see your quota.")

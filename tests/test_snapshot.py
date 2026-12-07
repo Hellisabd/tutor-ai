@@ -79,6 +79,14 @@ class TestSnapshot(SnapshotBase):
         self.assertEqual(snapshot.new_lines(self.proj, "bin.dat", ["x\n"]), set())
         self.assertEqual(snapshot.new_lines(self.proj, "big.txt", ["x\n"]), set())
 
+    def test_gitignored_files_never_in_tag(self):
+        (self.proj / ".gitignore").write_text(".env\n")
+        (self.proj / ".env").write_text("SECRET=1\n")
+        snapshot.ensure(self.proj, "activation")
+        files = out(self.proj, "ls-tree", "-r", "--name-only", "tutor-start-me").split()
+        self.assertNotIn(".env", files)
+        self.assertIn(".gitignore", files)
+
     def test_local_commits_not_pushed_with_the_tag(self):
         (self.proj / "c.py").write_text("y = 1\n")
         git(self.proj, "add", "c.py")

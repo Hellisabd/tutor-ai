@@ -20,7 +20,8 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
    activation records the project as it is now in a git tag (`tutor-start-<name>`) pushed to
    the remote; so **every file they start from must already be in the project folder**
    (code given by the school, a template, files copied from elsewhere), or it will count as
-   their own new code. Then ask with AskUserQuestion: "Are all the files you start from in
+   their own new code. Also say that a file renamed or moved later counts as new code too.
+   Then ask with AskUserQuestion: "Are all the files you start from in
    the project folder?" with "Yes, all of them" and "Not yet". If "Not yet", tell them to
    add them, then run /tutor:on again, and stop here.
 
