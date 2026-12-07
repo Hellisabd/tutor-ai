@@ -27,10 +27,11 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
 
 1. If the status above says "Project: configured.", run with Bash:
    `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}"`
-   then display its result as is. Then go to step 5.
+   then display its result as is. If the status says "Daily review: none (no subject", ask
+   step 2c's question and store the subject if they give it. Then go to step 5.
 
 2. Otherwise, ask the user these setup questions with AskUserQuestion
-   (4 questions max per call: make a second call for the last one):
+   (4 questions max per call: make a second call for the last ones):
    - Project deadline (required): offer "In 1 week", "In 2 weeks",
      "In 1 month"; the user can type a date. Convert the answer to YYYY-MM-DD
      from today's date shown above.
@@ -38,6 +39,7 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
    - Number of prompts per day: 5, 10 (default), 20.
    - Hour of the daily test: 10:00, 14:00 (default), 17:00.
    - Time to rewrite the block: 20, 30 (default), 45 minutes.
+   - Hour of the daily review: 16:00 (default), 18:00, 20:00.
 
 2b. Then ask with AskUserQuestion whether files given to them will be added later in the
    project (by the school, a template): "Yes" or "No". If yes, tell them to list those files
@@ -45,8 +47,15 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
    them (same syntax as .gitignore, for example `src/provided/` or `lib/utils.py`): the
    daily test never touches them. Do not write this file yourself.
 
+2c. Then ask with AskUserQuestion for the subject PDF: "I have the subject PDF" or "No subject".
+   Explain in one sentence that only the daily review agent (the correcteur) reads it, to ask
+   them questions on their own goal once a day, and that without a subject there is no daily
+   review. If they have it, ask for its path (they type it), and in step 3 also run:
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" subject --project "${CLAUDE_PROJECT_DIR}" --set "PATH"`
+   Never read the PDF yourself. If it is refused, show the message and ask for the path again.
+
 3. Then run with Bash, with the chosen values:
-   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M`
+   `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" on --project "${CLAUDE_PROJECT_DIR}" --deadline YYYY-MM-DD --max-lines N --quota N --test-hour H --time-limit M --bilan-hour H`
 
 4. Display its result as is. If it refuses some settings, ask only the related questions again and rerun.
 

@@ -81,6 +81,9 @@ def line(project: Path, now: datetime) -> str:
     parts = [f"tutor {left}/{quota} prompts left", test_info(project, now)]
     if state.load_day(project, now.date()).get("blocked") and "blocked" not in parts[1]:
         parts.append("AI blocked until midnight")
+    from tutor import bilan  # late: bilan needs git helpers the status line rarely uses
+    if bilan.has_subject(project):
+        parts.append(bilan.status_text(project, now))
     return " · ".join(parts)
 
 

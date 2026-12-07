@@ -98,13 +98,13 @@ The **first** time the context is built, your replies are **not counted** in the
 |---|---|
 | `/tutor:on` | Sets up (first run: settings then project context) and enables tutor-ai in the project (refused outside a git repository) |
 | `/tutor:context` | Builds or updates the project context (`TUTOR.md`) through a guided exchange |
-| `/tutor:config` | Changes the project settings (deadline, lines, quota, schedule) |
+| `/tutor:config` | Changes the project settings (deadline, lines, quota, test and review hours, subject PDF) |
 | `/tutor:update` | Updates the plugin to its latest version; then type `/reload-plugins` to load it (settings, quota, test and context are kept) |
 | `/tutor:off` | Disables tutor-ai in the project |
 | `/tutor:test` | Starts today's rewrite test |
 | `/tutor:done` | Scores your rewrite; below the threshold Claude checks whether it does the same thing as the original, and if not you can retry until the time is up |
 | `/tutor:absent` | Declares an absence: no test today (a failure already recorded still counts) |
-| `/tutor:status` | Quota, test status and time before it, block, project context and today's journal |
+| `/tutor:status` | Quota, test status and time before it, block, daily review, project context and today's journal |
 | `/tutor:statusline` | Shows a live counter in the Claude Code status line (`--remove` to take it away) |
 
 ## Live counter (status line)
@@ -115,7 +115,10 @@ Run `/tutor:statusline` once: it adds a tutor-ai status line to your Claude Code
 tutor 7/10 prompts left · test in 2:15:30
 tutor 6/10 prompts left · test running: 11:42 left
 tutor 0/10 prompts left · test failed: AI blocked until midnight
+tutor 4/10 prompts left · test passed today · review at 16:00
 ```
+
+The last part (the daily review) only shows when a subject is stored.
 
 It stays empty in other projects. If you already have a status line, Claude asks before replacing it; the old one is saved and comes back with `/tutor:statusline --remove`. The status line goes through a small launcher in `~/.tutor`, which follows plugin updates.
 
@@ -132,7 +135,8 @@ A project's settings are set with `/tutor:on` then `/tutor:config`. They take pr
   "min_lines": 5,
   "max_lines": 15,
   "pass_ratio": 0.8,
-  "time_limit_min": 30
+  "time_limit_min": 30,
+  "bilan_hour": 16
 }
 ```
 
@@ -164,6 +168,21 @@ Which code can be picked:
 - Fail: time is up without a passing attempt. The AI is blocked until midnight.
 - During the test, the AI is refused, except for the `/tutor:*` commands.
 
+## The daily review (correcteur)
+
+Once a day, you look back at your work with the **correcteur**, an agent of the plugin (`tutor:correcteur`) that is the only one able to read the project subject. It does not grade you and never gives answers: it asks questions so that you notice what does not fit between **your own goal**, your code and the subject. A part of the subject you left out on purpose is a choice; one you missed without noticing is a blind spot, and that is what the review is for.
+
+- **The subject PDF** is given at `/tutor:on` (or later with `/tutor:config`). It is copied to `~/.tutor/<id>/subject.pdf`, on this computer only, never in the repository: on another computer, give it again. **No subject, no review.**
+- **When**: from the review hour (`bilan_hour`, 16:00 by default), your first prompt opens the review instead of going to Claude. It is not counted. You are asked: "what was your goal today?". The AI never sets your goal.
+- **The exchange**: each of your answers is a free turn, even when your quota is used up or the AI is blocked. Claude only relays it to the correcteur and shows its question; it does not help on your code meanwhile. A fresh correcteur runs at each turn and re-reads everything, so `/clear`, a compaction or a closed session lose nothing. It first asks open questions ("how did you get to volumes?", "which part of the subject needs them?", "what else does the subject ask that you haven't started?"); if the exchange goes in circles for 3 of your turns, it may point you to a place ("reread page 4 of the subject"), never quoting it.
+- **What it sees**: the subject, the code changed since the last review (the first one compares with the start tag `tutor-start-<you>`; committed, uncommitted and untracked work), `TUTOR.md`, the full text of the prompts you sent to Claude that day, the review so far, and the questions the previous review left open.
+- **The end**: when nothing inconsistent is left, or when you answer `stop`, Claude writes a short summary in your words and asks you to validate it. It is stored in `~/.tutor/<id>/bilans/YYYY-MM-DD.json` with the open questions; the next review starts from them. There is no verdict.
+- **Skip or later**: answer `skip` to skip it (noted in the journal) or `later` to get it back at your first prompt one hour later or more. Other slash commands are refused during the review; the `/tutor:*` commands still work.
+- **Midnight**: a review left open is closed as `abandoned`.
+- **Missed review**: a day you used Claude without reviewing is reviewed at your first prompt the next day. If today's review is also due then (first prompt after 16:00), only today's runs and yesterday's is noted `missed`.
+- **The test comes first**: no review opens during a rewrite test, its review, or while a new test time is being proposed; a test does not start while a review is open, it starts at your first prompt after it.
+- **Who reads the subject**: the hook lets `Read` open the subject only inside the `tutor:correcteur` agent, while a review is open. Claude itself, other agents and shell commands naming the subject are refused. The correcteur may only run its own review command. If Claude Code does not tell the plugin which agent is reading, the review is turned off (fail closed) and `/tutor:status` says so.
+
 ## How the tutor answers
 
 The rules injected at the start of each session also set how Claude answers:
@@ -176,8 +195,8 @@ The rules injected at the start of each session also set how Claude answers:
 When the project is enabled:
 
 - the AI cannot modify files (Edit, Write, NotebookEdit, Bash commands that write), except `TUTOR.md`;
-- reading PDFs (assignments) is refused;
-- the daily prompt quota is enforced. What does not count: answers to Claude's multiple-choice questions, the `/tutor:*` commands typed as documented (including `/tutor:statusline --remove`; extra text after a command counts), Claude Code's built-in commands that do not call the AI (`/clear`, `/model`, `/cost`, `/help`…: they never reach the hook), and your replies during the first guided context exchange. Every other message to Claude counts, including commands that send a prompt to the AI (`/init`, skills, your own commands);
+- reading PDFs (assignments) is refused; only the daily review agent reads the stored subject;
+- the daily prompt quota is enforced. What does not count: answers to Claude's multiple-choice questions, the `/tutor:*` commands typed as documented (including `/tutor:statusline --remove`; extra text after a command counts), Claude Code's built-in commands that do not call the AI (`/clear`, `/model`, `/cost`, `/help`…: they never reach the hook), and your replies during the first guided context exchange, and your answers during the daily review. Every other message to Claude counts, including commands that send a prompt to the AI (`/init`, skills, your own commands);
 - the usage rules and the project context are injected at the start of each session.
 
 The plugin's messages are in English; Claude answers in the language you write in.
@@ -195,13 +214,20 @@ Known ways around the daily test, each leaving only a trace in the journal (`~/.
 - **Moving or deleting the `tutor-start-<you>` tag** (`git tag -f`, then a forced push). Moving it later makes new code look old; deleting it everywhere records a new start at the next session. Trace: a second `start_snapshot` in the journal, and the tag's history on the remote.
 - **Recording a late time yourself** with `run.sh schedule HH:MM` in a terminal. Trace: `test_scheduled`.
 
+Known limits of the daily review:
+
+- **Free turns used for help.** During a review, Claude is told to only relay to the correcteur; nothing technically stops it from answering something else. Trace: every turn is in the journal (`bilan_turn`) with its text.
+- **Reading the subject another way.** Only `Read` and Bash commands naming the subject (`subject.pdf` or the `~/.tutor/<id>` folder) are checked; a command reaching it with a wildcard that does not name it, or another tool, is not. Trace: `subject_read` for each allowed read, `subject_read_denied` for each refused one.
+- **Faking turns.** `run.sh bilan --question|--done|--save` can be run by hand. Trace: `bilan_question`, `bilan_closed`.
+- **Removing the subject** (`run.sh subject --remove`) stops the reviews. Trace: `subject_removed`.
+
 ## Using the CLI directly
 
 ```
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config`, `techs` (lists the technologies found), `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `hook NAME`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config`, `techs` (lists the technologies found), `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `subject` (`--set PDF`, `--remove`), `bilan` (`--context`, `--question TEXT`, `--done --open TEXT`, `--save --summary TEXT [--open TEXT]`), `hook NAME`. `config` and `on` also take `--bilan-hour H`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 

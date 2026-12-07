@@ -224,6 +224,10 @@ def _cmd_status(project: Path) -> int:
         info = rewrite.running_info(project, test, now)
         print("  " + info[:1].upper() + info[1:] + ".")
     print(f"AI blocked: {'yes' if day.get('blocked') else 'no'}.")
+    print(f"Daily review: {bilan.status_text(project, now)}.")
+    last = bilan.last_done(project, now)
+    if last and last.get("open_questions"):
+        print(f"  Questions left open by the last review: {last['open_questions']}")
     blocks = history.load(project)
     passed = sum(b.get("status") == history.PASSED for b in blocks)
     retest = sum(b.get("status") == history.FAILED for b in blocks)

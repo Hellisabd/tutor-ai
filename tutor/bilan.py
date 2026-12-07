@@ -201,7 +201,7 @@ def due(project: Path, now: datetime) -> date | None:
     return late
 
 
-def _last_done(project: Path, now: datetime) -> dict | None:
+def last_done(project: Path, now: datetime) -> dict | None:
     for _, data in _recent(project, now, back=60):
         if data.get("status") == "done":
             return data
@@ -209,7 +209,7 @@ def _last_done(project: Path, now: datetime) -> dict | None:
 
 
 def open_review(project: Path, now: datetime, day: date) -> str:
-    previous = _last_done(project, now) or {}
+    previous = last_done(project, now) or {}
     save(project, day, {"status": "open", "day": day.isoformat(),
                         "opened_at": now.isoformat(timespec="seconds"),
                         "goal": None, "turns": [],

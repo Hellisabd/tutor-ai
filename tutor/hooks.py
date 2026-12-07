@@ -327,8 +327,23 @@ def _is_subject(project: Path, tool_input: dict) -> bool:
         return False
 
 
+def _stores_subject(command: str) -> bool:
+    """`run.sh subject --set PATH` (the student's file may be named
+    subject.pdf too), alone, from this plugin."""
+    run = (indicator.PLUGIN_ROOT / "scripts" / "run.sh").as_posix()
+    cmd = command.strip()
+    prefix = f'sh "{run}" subject '
+    if not cmd.startswith(prefix):
+        return False
+    rest = cmd[len(prefix):]
+    return ("$" not in rest and "`" not in rest
+            and not _META.search(_QUOTED.sub('""', rest)))
+
+
 def _names_subject(project: Path, command: str) -> bool:
     low = command.lower()
+    if _stores_subject(command):
+        return False
     return bilan.SUBJECT in low or str(state._project_dir(project)).lower() in low
 
 

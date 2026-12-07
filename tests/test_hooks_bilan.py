@@ -159,6 +159,11 @@ class TestSubjectIsolation(ReviewHooks):
                     f"ls {state._project_dir(self.proj)}"):
             self.assertTrue(self.denied(self.tool("Bash", {"command": cmd})), cmd)
         self.assertIsNone(self.tool("Bash", {"command": "ls"}))
+        from tutor import indicator
+        store = f'sh "{(indicator.PLUGIN_ROOT / "scripts" / "run.sh").as_posix()}" subject '
+        self.assertIsNone(self.tool("Bash", {"command": store + '--set "/home/me/subject.pdf"'}))
+        self.assertTrue(self.denied(self.tool("Bash", {
+            "command": store + '--set "/x/subject.pdf"; cat /x/subject.pdf'})))
 
     def test_correcteur_bash_limited(self):
         launch = hooks.launcher(self.proj)
@@ -173,3 +178,28 @@ class TestSubjectIsolation(ReviewHooks):
         for cmd in bad:
             self.assertTrue(self.denied(self.tool("Bash", {"command": cmd}, agent_id="a",
                                                   agent_type="tutor:correcteur")), cmd)
+
+
+class TestReviewStatus(ReviewHooks):
+    def test_statusline_shows_review(self):
+        from tutor import indicator
+        self.assertIn("review at 16:00", indicator.line(self.proj, AT.replace(hour=10)))
+        bilan.open_review(self.proj, AT, AT.date())
+        self.assertIn("review open", indicator.line(self.proj, AT))
+        bilan.remove_subject(self.proj)
+        self.assertNotIn("review", indicator.line(self.proj, AT))
+
+    def test_status_shows_review_line(self):
+        import io
+        import os
+        from contextlib import redirect_stdout
+        from scripts import tutor as cli
+        now = datetime.now()
+        bilan.open_review(self.proj, now, now.date())
+        bilan.close(self.proj, now, now.date(), "done", summary="s", open_questions="why X?")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cli._cmd_status(self.proj)
+        text = buf.getvalue()
+        self.assertIn("Daily review: review done.", text)
+        self.assertIn("Questions left open by the last review: why X?", text)
