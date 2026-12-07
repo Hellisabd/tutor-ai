@@ -188,6 +188,7 @@ Once a day, you look back at your work with the **correcteur**, an agent of the 
 The rules injected at the start of each session also set how Claude answers:
 
 - **A new notion: documentation first.** When you bring up a notion for the first time in a session, Claude starts with links to the official documentation (the precise section), then explains it in relation to your project, adds a table when comparing options helps, and only then gives the generic syntax. It only gives links it is sure of and checks them when it can.
+- **Documentation in every technical answer.** Every answer about code, a command, a tool or a concept ends with a **Doc:** line linking to the precise section of the official documentation, even for a notion already seen. Claude checks the link when it can search the web; when it cannot and is not sure of the address, it names the exact page instead (for example `man 2 fork`) rather than inventing a URL.
 - **Learning by mistakes.** Claude answers only the question asked and does not point out your mistakes unless you ask; when you do, it helps you find them with questions. The only exception is a one-sentence warning before a command that can destroy data or break your machine.
 
 ## Hook restrictions
