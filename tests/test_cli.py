@@ -348,3 +348,72 @@ class AutoUpdateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCliBilan(unittest.TestCase):
+    init_git = TestCli.init_git
+    run_cli = TestCli.run_cli
+
+    def setUp(self):
+        TestCli.setUp(self)
+        self.init_git()
+        (self.proj / "a.py").write_text("x = 1\n")
+        git(self.proj, "add", "a.py")
+        git(self.proj, "commit", "-qm", "init")
+        self.pdf = Path(self.tmp.name) / "subject.pdf"
+        self.pdf.write_bytes(b"%PDF-1.4\nsubject\n")
+
+    def test_subject_set_and_config_bilan_hour(self):
+        r = self.run_cli("on", "--deadline", FUTURE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Daily review: none", self.run_cli("config").stdout)
+        r = self.run_cli("subject", "--set", str(self.pdf))
+        self.assertIn("Subject stored", r.stdout)
+        self.assertIn("Subject: stored", self.run_cli("subject").stdout)
+        self.assertEqual(self.run_cli("config", "--bilan-hour", "17").returncode, 0)
+        r = self.run_cli("config", "--bilan-hour", "24")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("bilan_hour", r.stdout)
+        self.assertIn("Daily review: from 17:00 (subject stored)", self.run_cli("config").stdout)
+        bad = Path(self.tmp.name) / "s.txt"
+        bad.write_text("x")
+        r = self.run_cli("subject", "--set", str(bad))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("subject refused", r.stdout)
+        self.assertIn("no daily review", self.run_cli("subject", "--remove").stdout)
+
+    def test_bilan_cli_without_review(self):
+        self.run_cli("on", "--deadline", FUTURE)
+        r = self.run_cli("bilan", "--question", "why?")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no daily review is open", r.stdout)
+        self.assertIn("No daily review is open.", self.run_cli("bilan", "--context").stdout)
+
+    def test_bilan_cli_turns(self):
+        from datetime import datetime
+        os.environ["TUTOR_HOME"] = self.env["TUTOR_HOME"]
+        self.addCleanup(os.environ.pop, "TUTOR_HOME", None)
+        from tutor import bilan, state
+        self.run_cli("on", "--deadline", FUTURE)
+        self.run_cli("subject", "--set", str(self.pdf))
+        proj = state.project_root(self.proj)
+        now = datetime.now()
+        bilan.open_review(proj, now, now.date())
+        bilan.add_turn(proj, now.date(), "student", "finish the parser")
+        self.assertIn("Question recorded", self.run_cli("bilan", "--question", "how?").stdout)
+        self.assertIn("Review ready to close",
+                      self.run_cli("bilan", "--done", "--open", "why X?").stdout)
+        self.assertEqual(self.run_cli("bilan", "--save").returncode, 1)
+        r = self.run_cli("bilan", "--save", "--summary", "I finished the parser")
+        self.assertIn("Daily review saved", r.stdout)
+        data = bilan.load(proj, now.date())
+        self.assertEqual(data["status"], "done")
+        self.assertEqual(data["open_questions"], "why X?")
+        self.assertEqual(data["turns"][1], {"who": "correcteur", "text": "how?"})
+
+    def test_correcteur_agent_rules(self):
+        text = (ROOT / "agents" / "correcteur.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\nname: correcteur\n"))
+        for needed in ("--context", "QUESTION:", "DONE", "OPEN:", "Never quote",
+                       "never set the goal", "3 student turns"):
+            self.assertIn(needed, text)

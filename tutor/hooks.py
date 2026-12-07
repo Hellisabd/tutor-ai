@@ -11,7 +11,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from tutor import autoupdate, context, indicator, reschedule, rewrite, snapshot, state
+from tutor import autoupdate, bilan, context, indicator, reschedule, rewrite, snapshot, state
 
 Result = tuple  # (stdout_json | None, exit_code, stderr)
 
@@ -50,6 +50,8 @@ def _autostart(project: Path, now: datetime, rng) -> str:
     cfg = state.load_config(project)
     if now.hour < cfg["test_hour"]:
         return ""
+    if _review_day(project, now) is not None:
+        return ""  # the test waits for the end of the daily review
     left = state.days_left(project, now.date())
     if left is not None and left < 0:
         return ""
@@ -162,13 +164,20 @@ def on_prompt(data: dict, now: datetime,
         return None, 0, ""
     if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
         return None, 0, ""  # plugin commands always go through
-    message = _autostart(project, now, rng)
     prompt = str(data.get("prompt", ""))
+    review = _review_day(project, now)
+    if review is not None:  # every prompt is a review turn until it ends
+        return _review_turn(project, now, review, prompt)
+    message = _autostart(project, now, rng)
     if not _SLASH_CMD.match(prompt.strip()) and _in_first_exchange(project, now):
         return _exchange_reply(project, now, message, prompt)
     if (not message and not _SLASH_CMD.match(prompt.strip())
             and reschedule.free_answer(project, now, prompt)):
         return _time_answer_reply(project, now)
+    if not message:  # a test message first; the review opens at the next prompt
+        opened = _open_review(project, now)
+        if opened:
+            return {"decision": "block", "reason": opened}, 0, ""
     allowed, reason = rewrite.ai_allowed(project, now)
     if not allowed:
         return {"decision": "block",
@@ -177,6 +186,10 @@ def on_prompt(data: dict, now: datetime,
     day["prompts"] = day.get("prompts", 0) + 1
     state.save_day(project, now.date(), day)
     state.log(project, "prompt", length=len(prompt), text=prompt[:80])
+    try:  # full text, for the daily review
+        bilan.record_prompt(project, now, prompt)
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
     quota = state.load_config(project)["quota"]
     remaining = max(quota - day["prompts"], 0)
     out = {"hookSpecificOutput": {
@@ -189,6 +202,14 @@ def on_prompt(data: dict, now: datetime,
     if message:  # Claude knows it too, if the student asks why
         out["hookSpecificOutput"]["additionalContext"] += "\n" + message
     notes = [_for_student(message)] if message else []  # e.g. why the test was skipped
+    try:
+        abandoned = bilan.unannounced(project, now)
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
+        abandoned = []
+    if abandoned:
+        notes.append("your daily review of " + ", ".join(d.isoformat() for d in abandoned)
+                     + " was left open at midnight: it is closed as abandoned.")
     if remaining == 1:
         notes.append("only 1 prompt left today.")
     elif remaining == 0:
@@ -196,6 +217,187 @@ def on_prompt(data: dict, now: datetime,
     if notes:
         out["systemMessage"] = "tutor-ai: " + " ".join(notes)
     return out, 0, ""
+
+
+# ---- daily review -------------------------------------------------------------
+
+_SKIP_WORDS = ("skip", "passer", "sauter")
+_LATER_WORDS = ("later", "plus tard")
+_STOP_WORDS = ("stop", "end", "fin", "terminer")
+_META = re.compile(r"[;&|<>()\n`]")
+
+
+def _review_day(project: Path, now: datetime):
+    """The day of the daily review open now, or None (never raises)."""
+    try:
+        if (state.find_running_test(project, now)
+                or state.find_running_test(project, now, "review")):
+            return None  # the test comes first: the review waits for its end
+        bilan.close_stale(project, now)
+        return bilan.current(project, now)
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
+        return None
+
+
+def _open_review(project: Path, now: datetime) -> str:
+    """Open the daily review when it is due and no test needs the student
+    first; returns its first question, or an empty string."""
+    try:
+        if (state.find_running_test(project, now)
+                or state.find_running_test(project, now, "review")
+                or reschedule.pending_offer(project, now)):
+            return ""
+        day = bilan.due(project, now)
+        if day is None:
+            return ""
+        return "tutor-ai: " + bilan.open_review(project, now, day)
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
+        return ""
+
+
+def launcher(project: Path) -> str:
+    """The command the correcteur runs (and only that one)."""
+    run = (indicator.PLUGIN_ROOT / "scripts" / "run.sh").as_posix()
+    return f'sh "{run}" bilan --project "{Path(project).as_posix()}"'
+
+
+def _closing_note(project: Path) -> str:
+    return (f"If you no longer see the summary you proposed (after /clear or a new "
+            f"session), write it again from `{launcher(project)} --thread`. "
+            f"Then, once the student validates the summary, run with Bash: "
+            f'`{launcher(project)} --save --summary "<the summary>" --open "<open questions>"` '
+            "and say in one sentence that it is saved. If they correct it, show the "
+            "corrected summary and ask again. Do not run the correcteur again.")
+
+
+def _review_turn(project: Path, now: datetime, day, prompt: str) -> Result:
+    """A prompt while the daily review is open: free, never counted, allowed
+    even when the AI is blocked; Claude only relays it to the correcteur."""
+    text = prompt.strip()
+    word = text.lower().strip(" .!'\"")
+    if _SLASH_CMD.match(text):
+        return {"decision": "block", "reason": (
+            "tutor-ai: finish the daily review first (or answer 'skip' or 'later').")}, 0, ""
+    if word in _SKIP_WORDS:
+        bilan.close(project, now, day, "skipped")
+        return {"decision": "block",
+                "reason": "tutor-ai: daily review skipped (noted in the journal)."}, 0, ""
+    if word in _LATER_WORDS:
+        return {"decision": "block",
+                "reason": "tutor-ai: " + bilan.later(project, now, day)}, 0, ""
+    status = (bilan.load(project, day) or {}).get("status")
+    bilan.add_turn(project, day, "student", prompt)
+    state.log(project, "bilan_turn", day=day.isoformat(), text=prompt[:500])
+    head = ("tutor-ai daily review: the student's message is an answer in their daily "
+            "review. It is not counted in the quota. Do not help on the code and never "
+            "try to read the subject. ")
+    if word in _STOP_WORDS and status != "closing":
+        bilan.set_status(project, day, "closing")
+        note = ("The student ended the review. Write a short summary of the day in "
+                "their own words, from their answers in this review (their goal, what "
+                "they did, what is left), show it with the open questions, and ask them "
+                "to validate or correct it. " + _closing_note(project))
+    elif status == "closing":
+        note = ("The review is closing: this message answers the summary you proposed. "
+                + _closing_note(project))
+    else:
+        note = ("Do not answer it yourself: run the Agent tool with subagent_type "
+                f'"{bilan.AGENT}" and this exact prompt: "Daily review turn. Launcher: '
+                f'{launcher(project)}". If it returns `QUESTION: ...`, show the student '
+                "only that question, as is, and nothing else. If it returns `DONE` and "
+                "`OPEN: ...`, write a short summary of the day in the student's own "
+                "words, from their answers in this review (their goal, what they did, "
+                "what is left), show it with the open questions, and ask them to "
+                "validate or correct it. " + _closing_note(project))
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": head + note},
+            "systemMessage": "tutor-ai: daily review (not counted in your prompts)."}, 0, ""
+
+
+def _plain_arguments(text: str) -> bool:
+    """True when the shell would only pass `text` as arguments: no command
+    substitution (`$(`, backticks) outside single quotes, and no chaining,
+    redirection or subshell outside quotes. Unbalanced quotes are refused."""
+    quote, i = "", 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            if c == "'":
+                quote = ""
+        elif c == "\\":
+            i += 1  # escaped character
+        elif c == "`" or text.startswith("$(", i):
+            return False
+        elif quote == '"':
+            if c == '"':
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "$" or _META.match(c):  # $'...' quoting, variables outside quotes
+            return False
+        i += 1
+    return quote == ""
+
+
+def _correcteur_command(project: Path, command: str) -> bool:
+    """Only the review launcher, nothing chained, no substitution."""
+    cmd = command.strip()
+    prefix = launcher(project)
+    if not cmd.startswith(prefix):
+        return False
+    rest = cmd[len(prefix):]
+    return (_plain_arguments(rest)
+            and bool(re.match(r"\s+--(context|question|done)\b", rest)))
+
+
+def _is_subject(project: Path, tool_input: dict) -> bool:
+    target = str(tool_input.get("file_path", ""))
+    if not target:
+        return False
+    try:
+        return Path(target).expanduser().resolve() == bilan.subject_path(project).resolve()
+    except OSError:
+        return False
+
+
+_STORE = re.compile(r'sh\s+"([^"]+)"\s+(subject|bilan)\s')
+_DATA_DIR = re.compile(r"""(?:^|[\s/~"'=:{(,;|&])\.tutor(?![\w.-])""", re.IGNORECASE)
+_HOME_VAR = re.compile(r"\bTUTOR_HOME\b")
+_SUBJECT_NAME = re.compile(r"subj\S*\.pdf", re.IGNORECASE)
+_SEARCH = re.compile(r"[*?\[]|\b(?:find|locate|fd)\b")
+_BILAN_STEP = re.compile(r"run\.sh\W*\s+bilan\b.*?\s--(?:context|question|done)\b", re.DOTALL)
+
+
+def _is_our_launcher(path: str) -> bool:
+    try:
+        return (Path(path).expanduser().resolve()
+                == (indicator.PLUGIN_ROOT / "scripts" / "run.sh").resolve())
+    except OSError:
+        return False
+
+
+def _names_subject(project: Path, command: str) -> bool:
+    """A command reaching into the tutor-ai data folder (~/.tutor, or
+    $TUTOR_HOME), where the subject copy lives, or looking for a file named
+    like the subject. This plugin's own `run.sh subject --set PATH` is
+    allowed (the student's PDF may be anywhere), and so is `run.sh bilan`
+    (the project's own path may hold `.tutor`)."""
+    cmd = command.strip()
+    match = _STORE.match(cmd)
+    if match and _is_our_launcher(match.group(1)) and _plain_arguments(cmd[match.end():]):
+        return False
+    home = re.escape(str(state.home()))
+    if (_DATA_DIR.search(cmd) or _HOME_VAR.search(cmd)
+            or re.search(home + r"""(?:[/\\\s"']|$)""", cmd, re.IGNORECASE)):
+        return True
+    return bool(_SUBJECT_NAME.search(cmd)) and bool(_SEARCH.search(cmd))
+
+
+def _correcteur_step(command: str) -> bool:
+    """`run.sh bilan --context|--question|--done`: the correcteur's own steps."""
+    return bool(_BILAN_STEP.search(command))
 
 
 def _in_first_exchange(project: Path, now: datetime) -> bool:
@@ -279,7 +481,38 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
         return None, 0, ""
     name = data.get("tool_name", "")
     tool_input = data.get("tool_input") or {}
+    in_correcteur = data.get("agent_type") == bilan.AGENT
+    if name == "Read" and _is_subject(project, tool_input):
+        if in_correcteur and _review_day(project, now) is not None:
+            state.log(project, "subject_read")
+            return None, 0, ""
+        agent = str(data.get("agent_type") or "")
+        parts = agent.split(":")
+        if (data.get("agent_id") and not agent) or (agent != bilan.AGENT and (
+                agent in ("correcteur", "tutor-correcteur")
+                or (len(parts) > 1 and parts[-1] == "correcteur" and "tutor" in parts[:-1]))):
+            bilan.mark_unsupported(project, now)  # cannot tell who reads: fail closed
+        state.log(project, "subject_read_denied", agent=str(data.get("agent_type") or "main"))
+        return _deny("tutor-ai: the subject is only read by the daily review agent "
+                     "(tutor:correcteur), during a review."), 0, ""
+    if name == "Bash":
+        command = str(tool_input.get("command", ""))
+        if in_correcteur:
+            if _correcteur_command(project, command):
+                return None, 0, ""
+            return _deny("tutor-ai: the correcteur may only run the review launcher "
+                         "it was given, with nothing chained."), 0, ""
+        if _correcteur_step(command):
+            return _deny("tutor-ai: only the correcteur runs this step of the daily "
+                         "review; run the Agent tool with it as you were told."), 0, ""
+        if _names_subject(project, command):
+            state.log(project, "data_folder_command_denied", command=command[:200])
+            return _deny("tutor-ai: commands reaching the tutor-ai data folder are "
+                         "refused (it holds the subject, which only the daily review "
+                         "agent reads)."), 0, ""
     if name in ("Edit", "Write") and _is_context_file(project, tool_input):
+        if in_correcteur:
+            return _deny("tutor-ai: the correcteur writes nothing."), 0, ""
         state.log(project, "context_written", tool=name)
         return None, 0, ""  # the only file the tutor may write
     if name in _WRITE_TOOLS:

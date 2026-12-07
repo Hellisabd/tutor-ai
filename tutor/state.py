@@ -14,6 +14,7 @@ DEFAULTS = {
     "max_lines": 15,
     "pass_ratio": 0.8,
     "time_limit_min": 30,
+    "bilan_hour": 16,
 }
 
 
@@ -42,6 +43,7 @@ LIMITS = {
     "quota": (1, 100),
     "test_hour": (0, 23),
     "time_limit_min": (5, 120),
+    "bilan_hour": (0, 23),
 }
 
 
