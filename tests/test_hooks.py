@@ -76,6 +76,9 @@ class TestHooks(HooksBase):
     def test_rules_cover_docs_first_and_mistakes(self):
         rules = (ROOT / "tutor" / "rules.md").read_text(encoding="utf-8")
         self.assertIn("documentation first", rules)
+        self.assertIn("Documentation in every technical answer", rules)
+        self.assertIn("Never invent a URL", rules)
+        self.assertNotIn("do not repeat the documentation step", rules)
         self.assertIn("Learning by mistakes", rules)
         self.assertIn("Answer only the question asked", rules)
 
