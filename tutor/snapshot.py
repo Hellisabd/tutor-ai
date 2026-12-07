@@ -31,8 +31,9 @@ def _text(data: bytes) -> str | None:
 def _listed(project: Path) -> list[str]:
     from tutor import authorship  # authorship imports this module
     files, _ = authorship.list_files(project)
-    skip = (FOLDER, state.MARKER, state.LEGACY_MARKER)
-    return [f for f in files if f.split("/")[0] not in skip]
+    skip = (state.MARKER, state.LEGACY_MARKER)
+    return [f for f in files if f.split("/")[0] not in skip
+            and not f.split("/")[0].startswith(FOLDER)]
 
 
 def ensure(project: Path, reason: str) -> bool:
@@ -41,6 +42,7 @@ def ensure(project: Path, reason: str) -> bool:
     target = project / FOLDER
     if target.is_dir():
         return False
+    state.ensure_gitignored(project, FOLDER + "*/")  # the copy and a partial one
     tmp = project / (FOLDER + ".partial")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
@@ -60,7 +62,6 @@ def ensure(project: Path, reason: str) -> bool:
         dst.write_bytes(data)
         count += 1
     tmp.rename(target)
-    state.ensure_gitignored(project, FOLDER + "/")
     state.log(project, "start_snapshot", reason=reason, files=count)
     return True
 

@@ -41,7 +41,7 @@ class TestSnapshot(HooksBase):
     def test_snapshot_gitignored_and_untracked_copied(self):
         (self.proj / "draft.py").write_text("x = 1\n")
         snapshot.ensure(self.proj, "activation")
-        self.assertIn(".tutor-start/", (self.proj / ".gitignore").read_text())
+        self.assertIn(".tutor-start*/", (self.proj / ".gitignore").read_text())
         self.assertTrue((self.proj / snapshot.FOLDER / "draft.py").exists())
 
     def test_ensure_idempotent(self):
@@ -107,6 +107,13 @@ class TestPickNewOnly(HooksBase):
         (self.proj / snapshot.FOLDER / "x.py").write_text("".join(NEW))
         files = authorship.candidate_files(self.proj, state.load_config(self.proj))
         self.assertFalse([f for f in files if f.startswith(snapshot.FOLDER)])
+
+    def test_partial_copy_never_picked(self):
+        from tutor import authorship
+        (self.proj / ".tutor-start.partial").mkdir()
+        (self.proj / ".tutor-start.partial" / "x.py").write_text("".join(NEW))
+        files = authorship.candidate_files(self.proj, state.load_config(self.proj))
+        self.assertFalse([f for f in files if f.startswith(".tutor-start")])
 
     def test_skip_too_early_no_link_and_rechecked(self):
         from tutor import reschedule

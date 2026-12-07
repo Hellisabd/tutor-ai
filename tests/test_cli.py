@@ -49,7 +49,7 @@ class TestCli(unittest.TestCase):
         self.assertIn("Start copy taken", r.stdout)
         copy = self.proj / ".tutor-start" / "main.py"
         self.assertTrue(copy.is_file())
-        self.assertIn(".tutor-start/", (self.proj / ".gitignore").read_text().splitlines())
+        self.assertIn(".tutor-start*/", (self.proj / ".gitignore").read_text().splitlines())
         (self.proj / "main.py").write_text("x = 2\n")
         self.run_cli("off")
         r = self.run_cli("on", "--deadline", FUTURE)

@@ -131,7 +131,7 @@ def candidate_files(project: Path, cfg: dict,
     files, untracked = listing if listing is not None else list_files(project)
     patterns = techs.load_ignore(project)
     return [f for f in files
-            if not _excluded(f) and f.split("/")[0] != snapshot.FOLDER
+            if not _excluded(f) and not f.split("/")[0].startswith(snapshot.FOLDER)
             and techs.allowed(f, None, patterns)
             and (f not in untracked or techs.tech_of(f))
             and _inside(project, f)]
