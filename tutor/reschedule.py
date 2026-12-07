@@ -22,7 +22,7 @@ RECHECK_MIN = 10       # at most one recheck of the cause every 10 minutes
 OFFER_DELAY_MIN = 30   # proposed time: 30 minutes after the fix is noticed
 OFFER_WINDOW_MIN = 120  # the student may choose up to 2 hours after it
 FREE_ANSWERS = 2       # free replies to the proposal, per day
-RECHECKED = ("fixable", "no_block", "crash")  # `passed` is never rechecked
+RECHECKED = ("fixable", "no_block", "crash", "too_early")  # `passed` is never rechecked
 OFFER_PREFIX = "tutor-ai: today's rewrite test was skipped, and the cause is now fixed."
 OFFER_FOR_STUDENT = ("The cause of today's skipped rewrite test is fixed: "
                      "Claude proposes you a time for it.")

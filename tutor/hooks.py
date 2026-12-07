@@ -6,6 +6,7 @@ import os
 import random
 import re
 import sys
+import time
 import traceback
 from datetime import datetime
 from pathlib import Path
@@ -97,7 +98,7 @@ def _take_lock(lock: Path, now: datetime) -> bool:
             return True
         except FileExistsError:
             try:
-                age = now.timestamp() - lock.stat().st_mtime
+                age = time.time() - lock.stat().st_mtime  # real clock, not `now`
                 if age < 120:
                     return False
                 lock.unlink()

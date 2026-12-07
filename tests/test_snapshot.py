@@ -56,5 +56,54 @@ class TestSnapshot(HooksBase):
         self.assertEqual(journal.count("start_snapshot"), 2)
 
 
+
+NEW = ["def g(x):\n"] + [f"    z{i} = x * {i}\n" for i in range(8)] + ["    return x\n"]
+
+
+class TestPickNewOnly(HooksBase):
+    def setUp(self):
+        super().setUp()
+        self.activate()
+        snapshot.ensure(self.proj, "activation")
+
+    def picks(self):
+        import random
+        from tutor import authorship
+        cfg = state.load_config(self.proj)
+        return {authorship.pick_block(self.proj, random.Random(n), cfg) for n in range(20)}
+
+    def test_old_code_never_picked(self):
+        self.assertEqual(self.picks(), {None})
+        from tutor import authorship
+        kind, reason = authorship.skip_reason(self.proj, state.load_config(self.proj))
+        self.assertEqual(kind, "too_early")
+        self.assertIn("since the tutor was activated", reason)
+
+    def test_new_block_picked(self):
+        with open(self.proj / "a.py", "a", encoding="utf-8") as f:
+            f.write("".join(NEW))
+        starts = {p[1] for p in self.picks() if p}
+        self.assertTrue(starts)
+        self.assertTrue(all(s >= len(BODY) for s in starts), starts)
+
+    def test_partly_rewritten_block_not_picked(self):
+        lines = BODY[:]
+        for i in range(1, 5):
+            lines[i] = f"    w{i} = x - {i}\n"
+        (self.proj / "a.py").write_text("".join(lines))
+        self.assertEqual(self.picks(), {None})
+
+    def test_snapshot_folder_excluded(self):
+        from tutor import authorship
+        (self.proj / snapshot.FOLDER / "x.py").write_text("".join(NEW))
+        files = authorship.candidate_files(self.proj, state.load_config(self.proj))
+        self.assertFalse([f for f in files if f.startswith(snapshot.FOLDER)])
+
+    def test_skip_too_early_no_link_and_rechecked(self):
+        from tutor import reschedule
+        msg = reschedule.skip_message(self.proj, {}, "too_early", "not enough code")
+        self.assertNotIn(reschedule.ISSUES_URL, msg)
+        self.assertIn("too_early", reschedule.RECHECKED)
+
 if __name__ == "__main__":
     unittest.main()

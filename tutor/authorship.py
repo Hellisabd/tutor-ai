@@ -6,7 +6,7 @@ import random
 import subprocess
 from pathlib import Path
 
-from tutor import techs
+from tutor import snapshot, techs
 from tutor.blocks import find_blocks
 
 EXCLUDED_DIRS = {"node_modules", "vendor", "build", "dist", "target", "out",
@@ -124,16 +124,22 @@ def list_files(project: Path) -> tuple[list[str], set[str]]:
 
 def candidate_files(project: Path, cfg: dict,
                     listing: tuple[list[str], set[str]] | None = None) -> list[str]:
-    """Files the daily test may pick from: chosen technologies, minus
-    .tutorignore; an untracked file must be of a known technology (no editor
-    backups or leftovers); never a symlink or a path outside the project."""
+    """Files the daily test may pick from: every text file minus .tutorignore
+    and the start copy; an untracked file must be of a known technology (no
+    editor backups or leftovers); never a symlink or a path outside the
+    project. (The technology setting of older versions is ignored.)"""
     files, untracked = listing if listing is not None else list_files(project)
     patterns = techs.load_ignore(project)
-    chosen = techs.sanitize(cfg.get("techs"))
     return [f for f in files
-            if not _excluded(f) and techs.allowed(f, chosen, patterns)
+            if not _excluded(f) and f.split("/")[0] != snapshot.FOLDER
+            and techs.allowed(f, None, patterns)
             and (f not in untracked or techs.tech_of(f))
             and _inside(project, f)]
+
+
+def new_only_off(cfg: dict) -> bool:
+    """Internal: look at every owned line, new or not (to tell a skip apart)."""
+    return bool(cfg.get("_all_lines"))
 
 
 def pick_block(project: Path, rng: random.Random, cfg: dict, seen=None):
@@ -165,6 +171,8 @@ def pick_block(project: Path, rng: random.Random, cfg: dict, seen=None):
             continue
         owned = (set(range(len(lines))) if rel in untracked
                  else owned_lines(project, rel, email))
+        if owned and not new_only_off(cfg):
+            owned &= snapshot.new_lines(project, rel, lines)
         if not owned:
             continue
         for s, e in sorted(blocks):
@@ -190,11 +198,16 @@ def skip_reason(project: Path, cfg: dict) -> tuple[str, str]:
                            "be told apart (run git config user.email <the email "
                            "of your commits>)")
     if not candidate_files(project, cfg):
-        return "fixable", ("no file of the chosen technologies (see /tutor:config, "
-                           "or .tutorignore)")
+        return "fixable", ("no file the test can pick from (all excluded by "
+                           ".tutorignore?)")
     if pick_block(project, random.Random(0), cfg) is not None:
         return "passed", ("every block of your own code has already been passed "
                           "(passed blocks are never deleted again): write new code")
+    if snapshot.exists(project) and pick_block(
+            project, random.Random(0), dict(cfg, _all_lines=True)) is not None:
+        return "too_early", (f"not enough code written by you since the tutor "
+                             f"was activated (blocks of {min_l} to {max_l} new "
+                             "lines)")
     return "no_block", (f"no block of {min_l} to {max_l} lines written by you was "
                         f"found (lines whose git author is {email}, or not "
                         "committed yet)")
