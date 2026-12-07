@@ -69,17 +69,20 @@ class TestReviewPrompts(ReviewHooks):
 
     def test_abandoned_review_is_announced(self):
         self.open()
-        out = self.prompt("hi", (AT + timedelta(days=1)).replace(hour=9))
-        self.assertIn("was left open at midnight", out["systemMessage"])
+        night = (AT + timedelta(days=1)).replace(hour=1)
+        still = self.prompt("my goal was the parser", night)  # same review day
+        self.assertIn("tutor:correcteur", still["hookSpecificOutput"]["additionalContext"])
+        out = self.prompt("hi", night.replace(hour=9))
+        self.assertIn("was left open until 4:00", out["systemMessage"])
 
     def test_abandoned_notice_kept_until_shown(self):
         self.open()
         tomorrow = (AT + timedelta(days=1)).replace(hour=16, minute=30)
         first = self.prompt("hi", tomorrow)  # today's review opens: no room for the notice
         self.assertIn("what was your goal today", first["reason"])
-        self.prompt("skip", tomorrow)
+        bilan.close(self.proj, tomorrow, tomorrow.date(), "done", summary="s")
         out = self.prompt("hi", tomorrow.replace(minute=40))
-        self.assertIn("was left open at midnight", out["systemMessage"])
+        self.assertIn("was left open until 4:00", out["systemMessage"])
 
     def test_main_claude_cannot_run_correcteur_steps(self):
         bilan.open_review(self.proj, AT, AT.date())
@@ -97,29 +100,26 @@ class TestReviewPrompts(ReviewHooks):
         self.assertIsNone(self.tool("Bash", {"command": cmd}))
         self.assertIn("--thread", hooks._closing_note(self.proj))
 
-    def test_review_skip(self):
-        self.open()
-        out = self.prompt("skip")
-        self.assertIn("skipped", out["reason"])
-        self.assertEqual(bilan.load(self.proj, AT.date())["status"], "skipped")
-        self.assertNotIn("decision", self.prompt("normal question") or {})
 
-    def test_review_later(self):
-        self.open()
-        out = self.prompt("later")
-        self.assertIn("17:05", out["reason"])
-        self.assertNotIn("decision", self.prompt("q", AT.replace(minute=30)) or {})
-        later = self.prompt("q", AT.replace(hour=17, minute=10))
-        self.assertIn("tutor:correcteur", later["hookSpecificOutput"]["additionalContext"])
 
-    def test_review_stop_goes_closing(self):
+
+    def test_no_way_out_but_done(self):
         self.open()
-        self.prompt("my goal")
-        out = self.prompt("stop")
-        self.assertIn("ended the review", out["hookSpecificOutput"]["additionalContext"])
-        self.assertEqual(bilan.load(self.proj, AT.date())["status"], "closing")
+        for word in ("skip", "later", "stop", "passer"):
+            out = self.prompt(word)
+            self.assertIn("tutor:correcteur", out["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(bilan.load(self.proj, AT.date())["status"], "open")
+        bilan.set_status(self.proj, AT.date(), "closing")  # the correcteur's DONE
         out = self.prompt("ok that's right")
         self.assertIn("--save", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_review_comes_back_after_off_and_on(self):
+        self.open()
+        (self.proj / ".tutor").unlink()  # /tutor:off
+        self.assertIsNone(self.prompt("hi", AT.replace(hour=17)))
+        self.activate()  # /tutor:on
+        out = self.prompt("hi", AT.replace(hour=18))
+        self.assertIn("tutor:correcteur", out["hookSpecificOutput"]["additionalContext"])
 
     def test_plugin_command_during_review(self):
         self.open()
@@ -138,7 +138,6 @@ class TestReviewPrompts(ReviewHooks):
 
     def test_review_waits_for_test_started_meanwhile(self):
         self.open()
-        self.prompt("later")
         day = self.day(AT)
         day["test"] = {"status": "running", "started_at": AT.replace(hour=17).isoformat(),
                        "file": "a.py", "start": 0}
