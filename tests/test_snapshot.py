@@ -34,8 +34,8 @@ class SnapshotBase(HooksBase):
 class TestSnapshot(SnapshotBase):
     def test_tag_name_per_student(self):
         self.assertEqual(snapshot.tag_name(self.proj), "tutor-start-me")
-        git(self.proj, "config", "user.email", "")
-        self.assertEqual(snapshot.tag_name(self.proj), "tutor-start")
+        git(self.proj, "config", "user.email", "other@y.fr")
+        self.assertEqual(snapshot.tag_name(self.proj), "tutor-start-me")  # kept
 
     def test_no_start_every_line_new(self):
         self.assertEqual(snapshot.new_lines(self.proj, "a.py", self.lines()),
@@ -69,10 +69,33 @@ class TestSnapshot(SnapshotBase):
         (self.proj / "a.py").write_bytes("".join(BODY).replace("\n", "\r\n").encode())
         self.assertEqual(snapshot.new_lines(self.proj, "a.py", self.lines()), set())
 
-    def test_binary_at_start_stays_old(self):
+    def test_untracked_binary_and_big_left_out_but_old(self):
         (self.proj / "bin.dat").write_bytes(b"\0\1\2")
+        (self.proj / "big.txt").write_text("x\n" * (snapshot.MAX_UNTRACKED_BYTES // 2 + 1))
         snapshot.ensure(self.proj, "activation")
+        files = out(self.proj, "ls-tree", "-r", "--name-only", "tutor-start-me")
+        self.assertNotIn("bin.dat", files.split())
+        self.assertNotIn("big.txt", files.split())
         self.assertEqual(snapshot.new_lines(self.proj, "bin.dat", ["x\n"]), set())
+        self.assertEqual(snapshot.new_lines(self.proj, "big.txt", ["x\n"]), set())
+
+    def test_local_commits_not_pushed_with_the_tag(self):
+        (self.proj / "c.py").write_text("y = 1\n")
+        git(self.proj, "add", "c.py")
+        git(self.proj, "commit", "-qm", "local only")
+        snapshot.ensure(self.proj, "activation")
+        self.assertEqual(out(self.proj, "log", "--format=%P", "-1", "tutor-start-me"), "")
+
+    def test_offline_twin_adopts_origin_start(self):
+        git(self.proj, "remote", "set-url", "origin", str(Path(self.tmp.name) / "nope"))
+        snapshot.ensure(self.proj, "activation")           # offline start
+        other = out(self.proj, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+                    "-m", "other computer")
+        git(self.proj, "push", "-q", str(self.remote), f"{other}:refs/tags/tutor-start-me")
+        git(self.proj, "remote", "set-url", "origin", str(self.remote))
+        snapshot.ensure(self.proj, "session")
+        self.assertEqual(out(self.proj, "rev-parse", "tutor-start-me^{commit}"), other)
+        self.assertIn("start_tag_adopted", self.journal())
 
     def test_pushed_and_found_from_a_new_clone(self):
         self.assertTrue(snapshot.ensure(self.proj, "activation"))

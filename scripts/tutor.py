@@ -73,6 +73,8 @@ def _cmd_config(project: Path, settings: dict) -> int:
         print(f"Today: {today.isoformat()}")
         if not state.is_configured(project):
             print("Project: not configured yet.")
+            if authorship.is_git_repo(project) and not snapshot.exists(project):
+                print("Start: start not recorded yet.")
             return 0
         print("Project: configured.")
         for line in _describe(project, today):
@@ -107,6 +109,7 @@ def _cmd_on(project: Path) -> int:
         return 1
     state.is_active(project)  # migrates a legacy marker if there is one
     (project / state.MARKER).touch()
+    state.ensure_gitignored(project, state.MARKER)  # never in the start tag
     if snapshot.ensure(project, "activation"):
         pushed = (state._project_dir(project) / "start_tag_pushed").exists()
         print(f"Start recorded in the git tag {snapshot.tag_name(project)} "
