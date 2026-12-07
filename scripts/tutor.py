@@ -53,8 +53,9 @@ def _describe(project: Path, today) -> list[str]:
     else:
         deadline = f"{cfg['deadline']} (D-{left})"
     patterns = techs.load_ignore(project)
-    start = ("copy taken (" + snapshot.FOLDER + "/)" if snapshot.exists(project)
-             else "no copy yet: taken at the next session or test")
+    start = ("start recorded in git tag " + snapshot.tag_name(project)
+             if snapshot.exists(project)
+             else "start not recorded yet: done at the next session or test")
     return [f"Deadline: {deadline}",
             "Code tested: only what you write after activation, any language "
             f"({start})",
@@ -107,8 +108,11 @@ def _cmd_on(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     (project / state.MARKER).touch()
     if snapshot.ensure(project, "activation"):
-        print(f"Start copy taken ({snapshot.FOLDER}/, git-ignored): the daily test "
-              "only uses code you write from now on.")
+        pushed = (state._project_dir(project) / "start_tag_pushed").exists()
+        print(f"Start recorded in the git tag {snapshot.tag_name(project)} "
+              + ("(pushed to origin)" if pushed else
+                 "(not pushed yet: retried at the next session)")
+              + ": the daily test only uses code you write from now on.")
     state.ensure_gitignored(project, state.MARKER)
     state.ensure_gitignored(project, context.FILENAME)
     print("tutor-ai enabled for this project. Run /tutor:status to see your quota.")

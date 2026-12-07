@@ -29,7 +29,7 @@ Follow exactly these steps. The only file you may write is TUTOR.md, in step 5.
    - Time to rewrite the block: 20, 30 (default), 45 minutes.
 
 2b. Then tell them in one sentence that the daily test will only use the code they write
-   from now on (any language): activation takes a copy of the project as it is.
+   from now on (any language): activation records the project as it is in a git tag (`tutor-start-<name>`), pushed to the remote.
    - Before the next question, tell them in one sentence: if the subject comes with files
      (code given by the school, a template), they should add them to the repository now, so
      that they can be excluded from the test.

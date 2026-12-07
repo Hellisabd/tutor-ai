@@ -124,14 +124,13 @@ def list_files(project: Path) -> tuple[list[str], set[str]]:
 
 def candidate_files(project: Path, cfg: dict,
                     listing: tuple[list[str], set[str]] | None = None) -> list[str]:
-    """Files the daily test may pick from: every text file minus .tutorignore
-    and the start copy; an untracked file must be of a known technology (no
+    """Files the daily test may pick from: every text file minus .tutorignore; an untracked file must be of a known technology (no
     editor backups or leftovers); never a symlink or a path outside the
     project. (The technology setting of older versions is ignored.)"""
     files, untracked = listing if listing is not None else list_files(project)
     patterns = techs.load_ignore(project)
     return [f for f in files
-            if not _excluded(f) and not f.split("/")[0].startswith(snapshot.FOLDER)
+            if not _excluded(f)
             and techs.allowed(f, None, patterns)
             and (f not in untracked or techs.tech_of(f))
             and _inside(project, f)]

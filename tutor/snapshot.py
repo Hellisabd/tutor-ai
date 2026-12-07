@@ -1,98 +1,138 @@
-"""Copy of the project's files at activation (`.tutor-start/`).
+"""The project as it was at activation, kept as a git tag.
 
-The daily test only picks lines written after this copy: a line is new when
-a diff against the copy of the same file shows it inserted or replaced.
+`/tutor:on` records the working tree (tracked files, uncommitted changes and
+untracked files not ignored) in a commit that is on no branch, tags it
+`tutor-start-<student>` and pushes the tag, so that another computer or a new
+clone finds the same start. The working tree, the index and the branches are
+never touched. The daily test only picks lines written after that state: a
+line is new when a diff against the same file in the tag shows it inserted or
+replaced.
 """
 from __future__ import annotations
 
 import difflib
-import shutil
+import os
+import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 from tutor import state
 
-FOLDER = ".tutor-start"
-MAX_BYTES = 1024 * 1024
+PREFIX = "tutor-start"
+PUSH_TIMEOUT_S = 15
+_IDENTITY = {"GIT_AUTHOR_NAME": "tutor-ai", "GIT_AUTHOR_EMAIL": "tutor-ai@localhost",
+             "GIT_COMMITTER_NAME": "tutor-ai", "GIT_COMMITTER_EMAIL": "tutor-ai@localhost"}
+
+
+def _git(project: Path, *args: str, env: dict | None = None, timeout: float = 30,
+         text: bool = True) -> subprocess.CompletedProcess:
+    full = dict(os.environ, GIT_TERMINAL_PROMPT="0", **(env or {}))
+    return subprocess.run(["git", *args], cwd=str(project), capture_output=True,
+                          text=text, env=full, timeout=timeout)
+
+
+def tag_name(project: Path) -> str:
+    """One tag per student, so that teammates' tags never clash."""
+    try:
+        email = _git(project, "config", "user.email").stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        email = ""
+    who = re.sub(r"[^A-Za-z0-9._-]+", "-", email.split("@")[0]).strip(".-")
+    return f"{PREFIX}-{who}" if who else PREFIX
+
+
+def _ref(project: Path) -> str:
+    return "refs/tags/" + tag_name(project)
 
 
 def exists(project: Path) -> bool:
-    return (Path(project) / FOLDER).is_dir()
-
-
-def _text(data: bytes) -> str | None:
-    if b"\0" in data[:8192]:
-        return None
     try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-
-
-def _listed(project: Path) -> list[str]:
-    from tutor import authorship  # authorship imports this module
-    files, _ = authorship.list_files(project)
-    skip = (state.MARKER, state.LEGACY_MARKER)
-    return [f for f in files if f.split("/")[0] not in skip
-            and not f.split("/")[0].startswith(FOLDER)]
-
-
-SKIPPED = ".skipped"  # files present at activation but not copied (binary, too big)
-
-
-def ensure(project: Path, reason: str) -> bool:
-    """Take the copy when there is none; True when one was taken. Two
-    sessions at once each build their own partial copy; the first one to
-    finish wins and the other is dropped."""
-    import os
-    project = Path(project)
-    target = project / FOLDER
-    if target.is_dir():
+        r = _git(project, "rev-parse", "-q", "--verify", _ref(project) + "^{commit}")
+    except (OSError, subprocess.SubprocessError):
         return False
-    state.ensure_gitignored(project, FOLDER + "*/")  # the copy and partial ones
-    import time
-    for old in project.glob(FOLDER + ".partial*"):  # leftovers of killed copies,
-        try:                                        # not a copy still running
-            if time.time() - old.stat().st_mtime > 600:
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            pass
-    tmp = project / f"{FOLDER}.partial-{os.getpid()}"
-    tmp.mkdir()
-    count, skipped = 0, []
-    for rel in _listed(project):
-        src = project / rel
-        try:
-            if src.is_symlink() or not src.is_file():
-                continue
-            if src.stat().st_size > MAX_BYTES:
-                skipped.append(rel)
-                continue
-            data = src.read_bytes()
-        except OSError:
-            continue
-        if _text(data) is None:
-            skipped.append(rel)
-            continue
-        dst = tmp / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(data)
-        count += 1
-    (tmp / SKIPPED).write_text("\n".join(skipped) + "\n", encoding="utf-8")
+    return r.returncode == 0
+
+
+def _fetch(project: Path) -> bool:
+    """The tag from `origin`, when another computer pushed it."""
+    ref = _ref(project)
     try:
-        tmp.rename(target)
-    except OSError:  # another session finished first: keep its copy
-        shutil.rmtree(tmp, ignore_errors=True)
+        _git(project, "fetch", "-q", "--no-tags", "origin", f"+{ref}:{ref}",
+             timeout=PUSH_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError):
         return False
-    state.log(project, "start_snapshot", reason=reason, files=count)
+    return exists(project)
+
+
+def push(project: Path) -> bool:
+    """Push the tag to `origin`; remembered so that it is not pushed twice."""
+    flag = state._project_dir(project) / "start_tag_pushed"
+    if flag.exists():
+        return True
+    try:
+        r = _git(project, "push", "-q", "origin", _ref(project), timeout=PUSH_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if r.returncode != 0:
+        return False
+    flag.write_text(tag_name(project), encoding="utf-8")
+    state.log(project, "start_tag_pushed", tag=tag_name(project))
     return True
 
 
-def _skipped(project: Path) -> set[str]:
+def _record(project: Path) -> str | None:
+    """A commit of the whole working tree, built in a temporary index."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(_IDENTITY, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+        if _git(project, "add", "-A", ".", env=env).returncode != 0:
+            return None
+        tree = _git(project, "write-tree", env=env)
+        if tree.returncode != 0:
+            return None
+        args = ["commit-tree", tree.stdout.strip(), "-m", "tutor-ai: project at activation"]
+        head = _git(project, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+        if head.returncode == 0:
+            args += ["-p", head.stdout.strip()]
+        commit = _git(project, *args, env=env)
+        return commit.stdout.strip() if commit.returncode == 0 else None
+
+
+def ensure(project: Path, reason: str) -> bool:
+    """Make sure the start tag exists (taken from `origin` first); True when
+    a new start was recorded. Pushes the tag when it is not pushed yet."""
+    project = Path(project)
     try:
-        text = (Path(project) / FOLDER / SKIPPED).read_text(encoding="utf-8")
-    except OSError:
-        return set()
-    return {line for line in text.splitlines() if line}
+        if exists(project) or _fetch(project):
+            push(project)
+            return False
+        commit = _record(project)
+        if not commit:
+            return False
+        made = _git(project, "tag", tag_name(project), commit).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if made:  # else another session tagged it first: keep that one
+        state.log(project, "start_snapshot", reason=reason, tag=tag_name(project))
+        push(project)
+    return made
+
+
+def _old_text(project: Path, relpath: str) -> str | None | bool:
+    """The file in the tag: its text, None when it was binary or not UTF-8,
+    False when it did not exist then."""
+    try:
+        r = _git(project, "show", f"{_ref(project)}:{relpath}", text=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if r.returncode != 0:
+        return False
+    if b"\0" in r.stdout[:8192]:
+        return None
+    try:
+        return r.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _norm(line: str) -> str:
@@ -100,19 +140,16 @@ def _norm(line: str) -> str:
 
 
 def new_lines(project: Path, relpath: str, lines: list[str]) -> set[int]:
-    """0-based indices of `lines` (the file now) that are not in the copy.
-    Without a copy at all, every line counts as new."""
+    """0-based indices of `lines` (the file now) that are not in the start
+    state. Without a start tag at all, every line counts as new."""
     every = set(range(len(lines)))
     if not exists(project):
         return every
-    if relpath in _skipped(project):
-        return set()  # present at activation (too big or binary): old
-    try:
-        old = _text((Path(project) / FOLDER / relpath).read_bytes())
-    except OSError:
-        return every
+    old = _old_text(project, relpath)
+    if old is False:
+        return every  # a file created since activation
     if old is None:
-        return every
+        return set()  # binary at activation: old
     before = [_norm(x) for x in old.splitlines()]
     now = [_norm(x) for x in lines]
     new: set[int] = set()

@@ -29,3 +29,10 @@ Today, at setup, the student picks the technologies the test may use. Helli woul
 
 ## Left to the builder
 Exact wording, size limits, the internal layout of the copy.
+
+## Change (Helli, 2026-12-07, before merge): a git tag instead of a local folder
+The local `.tutor-start/` folder was replaced by a git tag, so that the start is the same on every computer and clone. **The plugin does everything itself.**
+- The tag is `tutor-start-<local part of user.email>`, or `tutor-start` without an email. One tag per student, so teammates never clash.
+- Its commit holds the working tree at activation: tracked files, uncommitted changes and untracked files not ignored. It is built with a temporary index and `commit-tree`, with HEAD as its parent, on no branch. The working tree, the index and the branches are untouched.
+- It is pushed to `origin` at once. A failed push is retried at each session until it works (`start_tag_pushed` in the journal). A missing local tag is fetched from `origin` first.
+- New lines are diffed against `git show <tag>:<file>`. A file absent from the tag is all new; a file that was binary then stays old.
