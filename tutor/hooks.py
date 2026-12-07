@@ -165,6 +165,11 @@ def on_prompt(data: dict, now: datetime,
     if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
         return None, 0, ""  # plugin commands always go through
     prompt = str(data.get("prompt", ""))
+    try:
+        abandoned = bilan.close_stale(project, now)
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
+        abandoned = []
     review = _review_day(project, now)
     if review is not None:  # every prompt is a review turn until it ends
         return _review_turn(project, now, review, prompt)
@@ -202,6 +207,9 @@ def on_prompt(data: dict, now: datetime,
     if message:  # Claude knows it too, if the student asks why
         out["hookSpecificOutput"]["additionalContext"] += "\n" + message
     notes = [_for_student(message)] if message else []  # e.g. why the test was skipped
+    if abandoned:
+        notes.append("your daily review of " + ", ".join(d.isoformat() for d in abandoned)
+                     + " was left open at midnight: it is closed as abandoned.")
     if remaining == 1:
         notes.append("only 1 prompt left today.")
     elif remaining == 0:
@@ -256,7 +264,9 @@ def launcher(project: Path) -> str:
 
 
 def _closing_note(project: Path) -> str:
-    return (f"Then, once the student validates the summary, run with Bash: "
+    return (f"If you no longer see the summary you proposed (after /clear or a new "
+            f"session), write it again from `{launcher(project)} --thread`. "
+            f"Then, once the student validates the summary, run with Bash: "
             f'`{launcher(project)} --save --summary "<the summary>" --open "<open questions>"` '
             "and say in one sentence that it is saved. If they correct it, show the "
             "corrected summary and ask again. Do not run the correcteur again.")
@@ -352,7 +362,7 @@ def _is_subject(project: Path, tool_input: dict) -> bool:
         return False
 
 
-_STORE = re.compile(r'sh\s+"([^"]+)"\s+subject\s')
+_STORE = re.compile(r'sh\s+"([^"]+)"\s+(?:subject|bilan)\s')
 _DATA_DIR = re.compile(r"""(?:^|[\s/~"'=:])\.tutor(?:[/\\\s"']|$)""", re.IGNORECASE)
 _HOME_VAR = re.compile(r"\$\{?TUTOR_HOME\b")
 _SEARCH = re.compile(r"[*?\[]|\b(?:find|locate|fd)\b")
@@ -370,7 +380,8 @@ def _names_subject(project: Path, command: str) -> bool:
     """A command reaching into the tutor-ai data folder (~/.tutor, or
     $TUTOR_HOME), where the subject copy lives, or looking for a file named
     like the subject. This plugin's own `run.sh subject --set PATH` is
-    allowed (the student's PDF may be anywhere)."""
+    allowed (the student's PDF may be anywhere), and so is `run.sh bilan`
+    (the project's own path may hold `.tutor`)."""
     cmd = command.strip()
     match = _STORE.match(cmd)
     if match and _is_our_launcher(match.group(1)) and _plain_arguments(cmd[match.end():]):
@@ -482,6 +493,7 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
             return _deny("tutor-ai: the correcteur may only run the review launcher "
                          "it was given, with nothing chained."), 0, ""
         if _names_subject(project, command):
+            state.log(project, "data_folder_command_denied", command=command[:200])
             return _deny("tutor-ai: commands reaching the tutor-ai data folder are "
                          "refused (it holds the subject, which only the daily review "
                          "agent reads)."), 0, ""

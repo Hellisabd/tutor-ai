@@ -153,8 +153,10 @@ def _recent(project: Path, now: datetime, back: int = CATCH_UP_DAYS):
             yield day, data
 
 
-def close_stale(project: Path, now: datetime) -> None:
-    """A review not finished on the day it was opened is abandoned."""
+def close_stale(project: Path, now: datetime) -> list:
+    """A review not finished on the day it was opened is abandoned; returns
+    the days closed now."""
+    closed = []
     for day, data in _recent(project, now):
         if data.get("status") in FINAL:
             continue
@@ -166,6 +168,8 @@ def close_stale(project: Path, now: datetime) -> None:
             data["status"] = "abandoned"
             save(project, day, data)
             state.log(project, "bilan_abandoned", day=day.isoformat())
+            closed.append(day)
+    return closed
 
 
 def current(project: Path, now: datetime, write: bool = True) -> date | None:
@@ -246,6 +250,19 @@ def open_review(project: Path, now: datetime, day: date) -> str:
         return f"Daily review: what was your goal today? {ANSWERS}"
     return (f"Daily review of {day.isoformat()} (missed): what was your goal "
             f"that day? {ANSWERS}")
+
+
+def thread(project: Path, now: datetime) -> str:
+    """The open review's goal and turns (no subject, no code): enough for
+    Claude to write the summary again after /clear or a new session."""
+    day = current(project, now, write=False)
+    data = (load(project, day) or {}) if day else {}
+    if not data:
+        return "No daily review is open."
+    turns = "\n".join(f"- {t.get('who')}: {t.get('text')}" for t in data.get("turns") or [])
+    return (f"Review of {day.isoformat()}\nGoal: {data.get('goal') or '(not given)'}\n"
+            f"Open questions from the correcteur: {data.get('open_questions') or '(none)'}\n"
+            f"Thread:\n{turns or '(none)'}")
 
 
 def add_turn(project: Path, day: date, who: str, text: str) -> None:

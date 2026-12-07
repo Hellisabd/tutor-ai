@@ -284,6 +284,9 @@ def _cmd_bilan(project: Path, args) -> int:
     if args.context:
         print(bilan.context(project, now))
         return 0
+    if args.thread:
+        print(bilan.thread(project, now))
+        return 0
     if (state.find_running_test(project, now)
             or state.find_running_test(project, now, "review")):
         print("tutor-ai: the daily review waits for the end of the rewrite test.")
@@ -310,7 +313,7 @@ def _cmd_bilan(project: Path, args) -> int:
                     open_questions=args.open)
         print("Daily review saved. See you tomorrow.")
     else:
-        print("tutor-ai: usage: bilan --context | --question TEXT | --done --open TEXT "
+        print("tutor-ai: usage: bilan --context | --thread | --question TEXT | --done --open TEXT "
               "| --save --summary TEXT [--open TEXT].")
         return 1
     return 0
@@ -360,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--set", help="subject: path of the subject PDF to store")
     parser.add_argument("--context", action="store_true", help="bilan: print the correcteur's input")
     parser.add_argument("--question", help="bilan: record the correcteur's question")
+    parser.add_argument("--thread", action="store_true",
+                        help="bilan: print the open review's goal and turns")
     parser.add_argument("--done", action="store_true", help="bilan: the correcteur has nothing left")
     parser.add_argument("--open", help="bilan: questions left open")
     parser.add_argument("--save", action="store_true", help="bilan: save the validated summary")

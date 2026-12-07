@@ -67,6 +67,17 @@ class TestReviewPrompts(ReviewHooks):
         self.open()
         self.assertNotIn("decision", self.prompt("my goal"))
 
+    def test_abandoned_review_is_announced(self):
+        self.open()
+        out = self.prompt("hi", (AT + timedelta(days=1)).replace(hour=9))
+        self.assertIn("was left open at midnight", out["systemMessage"])
+
+    def test_save_allowed_in_project_path_with_tutor(self):
+        cmd = hooks.launcher(self.proj).replace(str(self.proj), "/home/me/my.tutor") + \
+            ' --save --summary "done"'
+        self.assertIsNone(self.tool("Bash", {"command": cmd}))
+        self.assertIn("--thread", hooks._closing_note(self.proj))
+
     def test_review_skip(self):
         self.open()
         out = self.prompt("skip")

@@ -178,10 +178,10 @@ Once a day, you look back at your work with the **correcteur**, an agent of the 
 - **What it sees**: the subject, the code changed since the last review (the first one compares with the start tag `tutor-start-<you>`; committed, uncommitted and untracked work), `TUTOR.md`, the full text of the prompts you sent to Claude that day, the review so far, and the questions the previous review left open.
 - **The end**: when nothing inconsistent is left, or when you answer `stop`, Claude writes a short summary in your words and asks you to validate it. It is stored in `~/.tutor/<id>/bilans/YYYY-MM-DD.json` with the open questions; the next review starts from them. There is no verdict.
 - **Skip or later**: answer `skip` to skip it (noted in the journal) or `later` to get it back at your first prompt one hour later or more. Other slash commands are refused during the review; the `/tutor:*` commands still work.
-- **Midnight**: a review left open is closed as `abandoned`.
+- **Midnight**: a review left open is closed as `abandoned`, and your next prompt (a normal one, counted) tells you so. It is not proposed again.
 - **Missed review**: a day you used Claude without reviewing is reviewed at your first prompt the next day. If today's review is also due then (first prompt after 16:00), only today's runs and yesterday's is noted `missed`.
 - **The test comes first**: no review opens during a rewrite test, its review, or while a new test time is being proposed. A test does not start on its own while a review is open; it starts at your first prompt after it. If a test starts anyway (`/tutor:test`, or during a `later`), the review waits until the test is over.
-- **Who reads the subject**: the hook lets `Read` open the subject only inside the `tutor:correcteur` agent, while a review is open. Claude itself and other agents are refused, and so are shell commands that reach the tutor-ai data folder (`~/.tutor`, or `TUTOR_HOME`). The correcteur may only run its own review command, with nothing chained. If Claude Code does not tell the plugin which agent is reading (or names it differently), the review is turned off (fail closed): the open review ends, `/tutor:status` says so, and storing the subject again tries once more.
+- **Who reads the subject**: the hook lets `Read` open the subject only inside the `tutor:correcteur` agent, while a review is open. Claude itself and other agents are refused, and so are shell commands that reach the tutor-ai data folder (`~/.tutor`, or `TUTOR_HOME`), even without a subject (each refusal is journaled as `data_folder_command_denied`; `/tutor:status` shows the journal). The correcteur may only run its own review command, with nothing chained. If Claude Code does not tell the plugin which agent is reading (or names it differently), the review is turned off (fail closed): the open review ends, `/tutor:status` says so, and storing the subject again tries once more.
 
 ## How the tutor answers
 
@@ -227,7 +227,7 @@ Known limits of the daily review:
 python3 <plugin>/scripts/tutor.py status
 ```
 
-Subcommands: `on`, `off`, `config`, `techs` (lists the technologies found), `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `subject` (`--set PDF`, `--remove`), `bilan` (`--context`, `--question TEXT`, `--done --open TEXT`, `--save --summary TEXT [--open TEXT]`), `hook NAME`. `config` and `on` also take `--bilan-hour H`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
+Subcommands: `on`, `off`, `config`, `techs` (lists the technologies found), `context` (`--guide` prints the guide given to Claude), `statusline` (`--install`, `--remove`, `--force`), `test`, `done`, `verdict pass|fail --reason TEXT`, `schedule HH:MM`, `absent`, `status`, `update`, `subject` (`--set PDF`, `--remove`), `bilan` (`--context`, `--thread`, `--question TEXT`, `--done --open TEXT`, `--save --summary TEXT [--open TEXT]`), `hook NAME`. `config` and `on` also take `--bilan-hour H`. Option `--project DIR` (defaults to `$CLAUDE_PROJECT_DIR` or the current directory). The data directory can be changed with `TUTOR_HOME`.
 
 ## Updates
 
