@@ -367,7 +367,7 @@ _DATA_DIR = re.compile(r"""(?:^|[\s/~"'=:{(,;|&])\.tutor(?![\w.-])""", re.IGNORE
 _HOME_VAR = re.compile(r"\bTUTOR_HOME\b")
 _SUBJECT_NAME = re.compile(r"subj\S*\.pdf", re.IGNORECASE)
 _SEARCH = re.compile(r"[*?\[]|\b(?:find|locate|fd)\b")
-_CORRECTEUR_ONLY = re.compile(r"\s--(?:context|question|done)\b")
+_BILAN_STEP = re.compile(r"run\.sh\W*\s+bilan\b.*?\s--(?:context|question|done)\b", re.DOTALL)
 
 
 def _is_our_launcher(path: str) -> bool:
@@ -397,9 +397,7 @@ def _names_subject(project: Path, command: str) -> bool:
 
 def _correcteur_step(command: str) -> bool:
     """`run.sh bilan --context|--question|--done`: the correcteur's own steps."""
-    match = _STORE.match(command.strip())
-    return bool(match and match.group(2) == "bilan"
-                and _CORRECTEUR_ONLY.search(command.strip()[match.end() - 1:]))
+    return bool(_BILAN_STEP.search(command))
 
 
 def _in_first_exchange(project: Path, now: datetime) -> bool:

@@ -86,6 +86,9 @@ class TestReviewPrompts(ReviewHooks):
         for flag in ("--context", '--question "x"', "--done --open x"):
             self.assertTrue(self.denied(self.tool(
                 "Bash", {"command": f"{hooks.launcher(self.proj)} {flag}"})), flag)
+        run = hooks.launcher(self.proj)[3:]  # without the leading `sh `
+        for cmd in (f"bash {run} --done", f"cd x && sh {run} --question y", f"env sh {run} --context"):
+            self.assertTrue(self.denied(self.tool("Bash", {"command": cmd})), cmd)
         self.assertIsNone(self.tool("Bash", {"command": f"{hooks.launcher(self.proj)} --thread"}))
 
     def test_save_allowed_in_project_path_with_tutor(self):
