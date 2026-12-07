@@ -166,10 +166,23 @@ def close_stale(project: Path, now: datetime) -> list:
             opened = day
         if opened < now.date():
             data["status"] = "abandoned"
+            data["announce"] = True
             save(project, day, data)
             state.log(project, "bilan_abandoned", day=day.isoformat())
             closed.append(day)
     return closed
+
+
+def unannounced(project: Path, now: datetime) -> list:
+    """Reviews abandoned at midnight that the student was not told about
+    yet; marks them told."""
+    days = []
+    for day, data in _recent(project, now):
+        if data.get("status") == "abandoned" and data.get("announce"):
+            data.pop("announce")
+            save(project, day, data)
+            days.append(day)
+    return days
 
 
 def current(project: Path, now: datetime, write: bool = True) -> date | None:

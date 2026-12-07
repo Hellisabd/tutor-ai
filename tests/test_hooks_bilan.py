@@ -72,6 +72,22 @@ class TestReviewPrompts(ReviewHooks):
         out = self.prompt("hi", (AT + timedelta(days=1)).replace(hour=9))
         self.assertIn("was left open at midnight", out["systemMessage"])
 
+    def test_abandoned_notice_kept_until_shown(self):
+        self.open()
+        tomorrow = (AT + timedelta(days=1)).replace(hour=16, minute=30)
+        first = self.prompt("hi", tomorrow)  # today's review opens: no room for the notice
+        self.assertIn("what was your goal today", first["reason"])
+        self.prompt("skip", tomorrow)
+        out = self.prompt("hi", tomorrow.replace(minute=40))
+        self.assertIn("was left open at midnight", out["systemMessage"])
+
+    def test_main_claude_cannot_run_correcteur_steps(self):
+        bilan.open_review(self.proj, AT, AT.date())
+        for flag in ("--context", '--question "x"', "--done --open x"):
+            self.assertTrue(self.denied(self.tool(
+                "Bash", {"command": f"{hooks.launcher(self.proj)} {flag}"})), flag)
+        self.assertIsNone(self.tool("Bash", {"command": f"{hooks.launcher(self.proj)} --thread"}))
+
     def test_save_allowed_in_project_path_with_tutor(self):
         cmd = hooks.launcher(self.proj).replace(str(self.proj), "/home/me/my.tutor") + \
             ' --save --summary "done"'
@@ -209,9 +225,11 @@ class TestSubjectIsolation(ReviewHooks):
         self.assertIsNone(self.tool("Bash", {"command": "cat .tutorignore"}))
         for cmd in ("cat ~/.tutor/*/subj*.pdf", "cat ~/.tut?r/*/subject.pdf",
                     "find / -name subject.pdf -exec pdftotext {} - \\;", "ls ~/.tutor",
-                    "echo $TUTOR_HOME"):
+                    "echo $TUTOR_HOME", "cd ~/.tutor;cat */s*.pdf", "cat ~/.tutor*/x",
+                    "cat ~/{.tutor,x}/id/s.pdf", "ls ~/.tutor|cat", "printenv TUTOR_HOME"):
             self.assertTrue(self.denied(self.tool("Bash", {"command": cmd})), cmd)
-        for cmd in ("cat notes.tutor.txt", "pip install foo.tutor"):
+        for cmd in ("cat notes.tutor.txt", "pip install foo.tutor",
+                    'git commit -m "Fix email subject?"', "grep -n subject src/*.py"):
             self.assertIsNone(self.tool("Bash", {"command": cmd}), cmd)
         fake = f'sh "{self.tmp.name}/x/scripts/run.sh" subject ~/.tutor/a/subject.pdf'
         self.assertTrue(self.denied(self.tool("Bash", {"command": fake})))

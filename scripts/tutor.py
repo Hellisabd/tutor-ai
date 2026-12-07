@@ -287,8 +287,9 @@ def _cmd_bilan(project: Path, args) -> int:
     if args.thread:
         print(bilan.thread(project, now))
         return 0
-    if (state.find_running_test(project, now)
-            or state.find_running_test(project, now, "review")):
+    if ((args.question is not None or args.done)
+            and (state.find_running_test(project, now)
+                 or state.find_running_test(project, now, "review"))):
         print("tutor-ai: the daily review waits for the end of the rewrite test.")
         return 1
     day = bilan.current(project, now)

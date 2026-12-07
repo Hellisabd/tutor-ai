@@ -165,11 +165,6 @@ def on_prompt(data: dict, now: datetime,
     if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
         return None, 0, ""  # plugin commands always go through
     prompt = str(data.get("prompt", ""))
-    try:
-        abandoned = bilan.close_stale(project, now)
-    except Exception:
-        sys.stderr.write(traceback.format_exc())
-        abandoned = []
     review = _review_day(project, now)
     if review is not None:  # every prompt is a review turn until it ends
         return _review_turn(project, now, review, prompt)
@@ -207,6 +202,11 @@ def on_prompt(data: dict, now: datetime,
     if message:  # Claude knows it too, if the student asks why
         out["hookSpecificOutput"]["additionalContext"] += "\n" + message
     notes = [_for_student(message)] if message else []  # e.g. why the test was skipped
+    try:
+        abandoned = bilan.unannounced(project, now)
+    except Exception:
+        sys.stderr.write(traceback.format_exc())
+        abandoned = []
     if abandoned:
         notes.append("your daily review of " + ", ".join(d.isoformat() for d in abandoned)
                      + " was left open at midnight: it is closed as abandoned.")
@@ -362,10 +362,12 @@ def _is_subject(project: Path, tool_input: dict) -> bool:
         return False
 
 
-_STORE = re.compile(r'sh\s+"([^"]+)"\s+(?:subject|bilan)\s')
-_DATA_DIR = re.compile(r"""(?:^|[\s/~"'=:])\.tutor(?:[/\\\s"']|$)""", re.IGNORECASE)
-_HOME_VAR = re.compile(r"\$\{?TUTOR_HOME\b")
+_STORE = re.compile(r'sh\s+"([^"]+)"\s+(subject|bilan)\s')
+_DATA_DIR = re.compile(r"""(?:^|[\s/~"'=:{(,;|&])\.tutor(?![\w.-])""", re.IGNORECASE)
+_HOME_VAR = re.compile(r"\bTUTOR_HOME\b")
+_SUBJECT_NAME = re.compile(r"subj\S*\.pdf", re.IGNORECASE)
 _SEARCH = re.compile(r"[*?\[]|\b(?:find|locate|fd)\b")
+_CORRECTEUR_ONLY = re.compile(r"\s--(?:context|question|done)\b")
 
 
 def _is_our_launcher(path: str) -> bool:
@@ -388,9 +390,16 @@ def _names_subject(project: Path, command: str) -> bool:
         return False
     home = re.escape(str(state.home()))
     if (_DATA_DIR.search(cmd) or _HOME_VAR.search(cmd)
-            or re.search(home + r"""(?:[/\\\s"']|$)""", cmd)):
+            or re.search(home + r"""(?:[/\\\s"']|$)""", cmd, re.IGNORECASE)):
         return True
-    return "subject" in cmd.lower() and bool(_SEARCH.search(cmd))
+    return bool(_SUBJECT_NAME.search(cmd)) and bool(_SEARCH.search(cmd))
+
+
+def _correcteur_step(command: str) -> bool:
+    """`run.sh bilan --context|--question|--done`: the correcteur's own steps."""
+    match = _STORE.match(command.strip())
+    return bool(match and match.group(2) == "bilan"
+                and _CORRECTEUR_ONLY.search(command.strip()[match.end() - 1:]))
 
 
 def _in_first_exchange(project: Path, now: datetime) -> bool:
@@ -480,7 +489,10 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
             state.log(project, "subject_read")
             return None, 0, ""
         agent = str(data.get("agent_type") or "")
-        if (data.get("agent_id") and not agent) or agent == "correcteur":
+        parts = agent.split(":")
+        if (data.get("agent_id") and not agent) or (agent != bilan.AGENT and (
+                agent in ("correcteur", "tutor-correcteur")
+                or (len(parts) > 1 and parts[-1] == "correcteur" and "tutor" in parts[:-1]))):
             bilan.mark_unsupported(project, now)  # cannot tell who reads: fail closed
         state.log(project, "subject_read_denied", agent=str(data.get("agent_type") or "main"))
         return _deny("tutor-ai: the subject is only read by the daily review agent "
@@ -492,6 +504,9 @@ def on_pre_tool(data: dict, now: datetime) -> Result:
                 return None, 0, ""
             return _deny("tutor-ai: the correcteur may only run the review launcher "
                          "it was given, with nothing chained."), 0, ""
+        if _correcteur_step(command):
+            return _deny("tutor-ai: only the correcteur runs this step of the daily "
+                         "review; run the Agent tool with it as you were told."), 0, ""
         if _names_subject(project, command):
             state.log(project, "data_folder_command_denied", command=command[:200])
             return _deny("tutor-ai: commands reaching the tutor-ai data folder are "
