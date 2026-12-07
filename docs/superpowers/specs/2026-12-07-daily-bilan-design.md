@@ -57,5 +57,11 @@ Students drift from what the project asks without noticing. An unseen omission i
   - `/tutor:config` can change both.
 - Docs: README section "Daily review", rules.md (no subject in the main conversation), version 0.7.0.
 
+## Builder-check answers (Helli, 2026-12-07)
+1. **Review never finished**: it closes itself at midnight as `abandoned` (journaled). The student can say "later" to push it back: it reopens at the first prompt one hour later or more. It never blocks the day.
+2. **AI blocked** (quota used up, failed test, deadline passed): the review still opens and runs. The correcteur only asks questions, so it does not get around the block.
+3. **Catch-up and today's review both due**: only today's runs; yesterday's is journaled as `missed`.
+4. **Parts of the subject never raised**: first only an open question ("what else does the subject ask that you haven't started?"). If the exchange goes in circles for 3 student turns, the correcteur may point more precisely, such as "reread page N of the subject", still without quoting it or giving the solution.
+
 ## Left to the builder
 Exact wording of the correcteur prompt and messages; the layout of `--context`; the size cap of the diff and the prompts passed to the correcteur (truncate the oldest, and say so).
