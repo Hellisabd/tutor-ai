@@ -37,6 +37,7 @@ class RewriteBase(unittest.TestCase):
         git(self.proj, "add", "a.py")
         git(self.proj, "commit", "-qm", "init")
         self.original = self.file.read_bytes()
+        (self.proj / ".tutor-start").mkdir()  # empty start copy: all code is new
 
     def start(self):
         msg = rewrite.start_test(self.proj, T0, random.Random(1))

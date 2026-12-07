@@ -54,7 +54,7 @@ def _describe(project: Path, today) -> list[str]:
         deadline = f"{cfg['deadline']} (D-{left})"
     patterns = techs.load_ignore(project)
     start = ("copy taken (" + snapshot.FOLDER + "/)" if snapshot.exists(project)
-             else "copy taken at activation")
+             else "no copy yet: taken at the next session or test")
     return [f"Deadline: {deadline}",
             "Code tested: only what you write after activation, any language "
             f"({start})",

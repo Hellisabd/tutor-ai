@@ -139,7 +139,7 @@ def on_session_start(data: dict, now: datetime,
         return None, 0, ""
     indicator.remember_plugin_root()
     try:  # projects activated before 0.6.0: the start is now
-        snapshot.ensure(project, "first session after update")
+        snapshot.ensure(project, "no start copy at session start")
     except Exception:
         sys.stderr.write(traceback.format_exc())
     try:

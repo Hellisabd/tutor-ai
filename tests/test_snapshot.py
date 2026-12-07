@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from datetime import datetime
 
 from tests.test_hooks import BODY, HooksBase, git
@@ -6,6 +7,10 @@ from tutor import snapshot, state
 
 
 class TestSnapshot(HooksBase):
+    def setUp(self):
+        super().setUp()
+        (self.proj / snapshot.FOLDER).rmdir()  # no copy yet
+
     def lines(self, name="a.py"):
         return (self.proj / name).read_text(encoding="utf-8").splitlines(keepends=True)
 
@@ -36,6 +41,7 @@ class TestSnapshot(HooksBase):
         snapshot.ensure(self.proj, "activation")
         self.assertFalse((self.proj / snapshot.FOLDER / "bin.dat").exists())
         self.assertFalse((self.proj / snapshot.FOLDER / "big.txt").exists())
+        self.assertEqual(snapshot.new_lines(self.proj, "big.txt", ["x\n"] * 3), set())
         self.assertTrue((self.proj / snapshot.FOLDER / "a.py").exists())
 
     def test_snapshot_gitignored_and_untracked_copied(self):
@@ -43,6 +49,23 @@ class TestSnapshot(HooksBase):
         snapshot.ensure(self.proj, "activation")
         self.assertIn(".tutor-start*/", (self.proj / ".gitignore").read_text())
         self.assertTrue((self.proj / snapshot.FOLDER / "draft.py").exists())
+
+    def test_lost_race_keeps_winner(self):
+        from unittest import mock
+        real_rename = Path.rename
+        def other_session_won(self_path, target):
+            Path(target).mkdir()
+            (Path(target) / ".skipped").write_text("")  # the winner's copy
+            return real_rename(self_path, target)
+        with mock.patch.object(Path, "rename", other_session_won):
+            self.assertFalse(snapshot.ensure(self.proj, "activation"))
+        self.assertFalse(list(self.proj.glob(".tutor-start.partial*")))
+
+    def test_start_test_takes_missing_copy(self):
+        import random
+        from tutor import rewrite
+        rewrite.start_test(self.proj, datetime(2026, 11, 30, 14, 5), random.Random(1))
+        self.assertTrue(snapshot.exists(self.proj))
 
     def test_ensure_idempotent(self):
         self.assertTrue(snapshot.ensure(self.proj, "activation"))
@@ -62,7 +85,7 @@ class TestSnapshot(HooksBase):
         self.activate()  # activated before 0.6.0: no copy
         hooks.on_session_start(self.data, datetime(2026, 11, 30, 9, 0))
         self.assertTrue(snapshot.exists(self.proj))
-        self.assertIn("first session after update",
+        self.assertIn("no start copy at session start",
                       (state._project_dir(self.proj) / "journal.jsonl").read_text())
 
 
@@ -72,6 +95,7 @@ NEW = ["def g(x):\n"] + [f"    z{i} = x * {i}\n" for i in range(8)] + ["    retu
 class TestPickNewOnly(HooksBase):
     def setUp(self):
         super().setUp()
+        (self.proj / snapshot.FOLDER).rmdir()
         self.activate()
         snapshot.ensure(self.proj, "activation")
 

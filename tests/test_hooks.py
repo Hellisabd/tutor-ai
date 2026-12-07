@@ -33,6 +33,7 @@ class HooksBase(unittest.TestCase):
         (self.proj / "a.py").write_text("".join(BODY), encoding="utf-8")
         git(self.proj, "add", "a.py")
         git(self.proj, "commit", "-qm", "init")
+        (self.proj / ".tutor-start").mkdir()  # empty start copy: all code is new
         self.data = {"cwd": str(self.proj), "session_id": "s"}
 
     def activate(self):

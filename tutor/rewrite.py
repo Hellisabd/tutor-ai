@@ -5,7 +5,7 @@ import random
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tutor import authorship, history, reschedule, similarity, state
+from tutor import authorship, history, reschedule, similarity, snapshot, state
 from tutor.authorship import pick_block
 
 MARKER = "TUTOR: rewrite the deleted block here"
@@ -126,6 +126,7 @@ def start_test(project: Path, now: datetime, rng: random.Random) -> str:
     if left is not None and left < 0:
         return "Project deadline passed: no more rewrite tests."
     cfg = state.load_config(project)
+    snapshot.ensure(project, "no start copy before a test")  # never test old code
     picked = _retest_block(project, cfg)
     retest = picked is not None
     if not retest:
