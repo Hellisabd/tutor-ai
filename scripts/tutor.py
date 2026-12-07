@@ -13,7 +13,7 @@ import os
 import random
 from datetime import datetime
 
-from tutor import (authorship, autoupdate, context, history, hooks, indicator, reschedule,
+from tutor import (authorship, autoupdate, bilan, context, history, hooks, indicator, reschedule,
                    rewrite, snapshot, state, techs)
 
 
@@ -34,7 +34,8 @@ def _format_entry(line: str) -> str:
 
 
 _FLAGS = {"deadline": "deadline", "max_lines": "max_lines", "quota": "quota",
-          "test_hour": "test_hour", "time_limit": "time_limit_min"}
+          "test_hour": "test_hour", "time_limit": "time_limit_min",
+          "bilan_hour": "bilan_hour"}
 
 
 def _settings_from(args) -> dict:
@@ -64,7 +65,10 @@ def _describe(project: Path, today) -> list[str]:
             f"Deleted block: {cfg['min_lines']} to {cfg['max_lines']} lines",
             f"Prompts per day: {cfg['quota']}",
             f"Daily test: from {cfg['test_hour']}:00, "
-            f"{cfg['time_limit_min']} min to rewrite"]
+            f"{cfg['time_limit_min']} min to rewrite",
+            (f"Daily review: from {cfg['bilan_hour']}:00 (subject stored)"
+             if bilan.has_subject(project)
+             else "Daily review: none (no subject: /tutor:config)")]
 
 
 def _cmd_config(project: Path, settings: dict) -> int:
@@ -254,6 +258,58 @@ def _cmd_techs(project: Path) -> int:
     return 0
 
 
+def _cmd_subject(project: Path, args) -> int:
+    if args.set:
+        try:
+            print(bilan.set_subject(project, Path(args.set), datetime.now().date()))
+        except (ValueError, OSError) as error:
+            print(f"tutor-ai: subject refused: {error}.")
+            return 1
+        return 0
+    if args.remove:
+        print(bilan.remove_subject(project))
+        return 0
+    since = bilan.subject_since(project)
+    print(f"Subject: stored (since {since.isoformat() if since else '?'})"
+          if bilan.has_subject(project) else "Subject: none (no daily review).")
+    return 0
+
+
+def _cmd_bilan(project: Path, args) -> int:
+    now = datetime.now()
+    if args.context:
+        print(bilan.context(project, now))
+        return 0
+    day = bilan.current(project, now)
+    if day is None:
+        print("tutor-ai: no daily review is open.")
+        return 1
+    if args.question is not None:
+        bilan.add_turn(project, day, "correcteur", args.question)
+        state.log(project, "bilan_question", text=args.question)
+        print("Question recorded.")
+    elif args.done:
+        bilan.set_status(project, day, "closing", open_questions=args.open or "")
+        state.log(project, "bilan_correcteur_done")
+        print("Review ready to close: write the summary in the student's words, "
+              "have them validate it, then run bilan --save.")
+    elif args.save:
+        if not (args.summary or "").strip():
+            print("tutor-ai: usage: bilan --save --summary \"the student's summary\" "
+                  "[--open \"questions left open\"].")
+            return 1
+        data = bilan.load(project, day) or {}
+        bilan.close(project, now, day, "done", summary=args.summary.strip(),
+                    open_questions=(args.open if args.open is not None
+                                    else data.get("open_questions", "")))
+        print("Daily review saved. See you tomorrow.")
+    else:
+        print("tutor-ai: usage: bilan --context | --question TEXT | --done --open TEXT "
+              "| --save --summary TEXT [--open TEXT].")
+        return 1
+    return 0
+
+
 def _cmd_statusline(args) -> int:
     if args.install or args.remove:
         code, message = indicator.install(args.force) if args.install else indicator.remove()
@@ -281,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tutor", description="tutor-ai")
     parser.add_argument("command", choices=["on", "off", "config", "context", "statusline",
                                             "techs", "test", "done", "verdict", "schedule", "absent", "status",
+                                            "subject", "bilan",
                                             "update", "autoupdate", "hook"])
     parser.add_argument("name", nargs="?",
                         help="hook name (session-start|prompt|pre-tool), pass|fail for verdict, "
@@ -292,12 +349,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quota", type=int)
     parser.add_argument("--test-hour", dest="test_hour", type=int)
     parser.add_argument("--time-limit", dest="time_limit", type=int, help="minutes")
+    parser.add_argument("--bilan-hour", dest="bilan_hour", type=int,
+                        help="hour of the daily review (0-23)")
+    parser.add_argument("--set", help="subject: path of the subject PDF to store")
+    parser.add_argument("--context", action="store_true", help="bilan: print the correcteur's input")
+    parser.add_argument("--question", help="bilan: record the correcteur's question")
+    parser.add_argument("--done", action="store_true", help="bilan: the correcteur has nothing left")
+    parser.add_argument("--open", help="bilan: questions left open")
+    parser.add_argument("--save", action="store_true", help="bilan: save the validated summary")
+    parser.add_argument("--summary", help="bilan --save: the student's summary")
     parser.add_argument("--techs", help="ignored since 0.6.0 (was: technologies the daily test may pick from, "
                                         "comma-separated (e.g. Docker,Python))")
     parser.add_argument("--install", action="store_true",
                         help="statusline: add it to the Claude Code settings")
     parser.add_argument("--remove", action="store_true",
-                        help="statusline: remove it from the Claude Code settings")
+                        help="statusline: remove it from the Claude Code settings; "
+                             "subject: remove the subject")
     parser.add_argument("--force", action="store_true",
                         help="statusline --install: replace an existing status line")
     parser.add_argument("--guide", action="store_true",
@@ -330,6 +397,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(project)
     if args.command == "techs":
         return _cmd_techs(project)
+    if args.command == "subject":
+        return _cmd_subject(project, args)
     if args.command == "context":
         if args.guide:
             now = datetime.now()
@@ -345,6 +414,8 @@ def main(argv: list[str] | None = None) -> int:
     if not state.is_active(project):
         print("tutor-ai is not enabled in this project (/tutor:on to enable it).")
         return 0
+    if args.command == "bilan":
+        return _cmd_bilan(project, args)
     now = datetime.now()
     if args.command == "test":
         print(rewrite.start_test(project, now, random.Random()))
