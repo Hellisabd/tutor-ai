@@ -171,7 +171,7 @@ class TestPick(unittest.TestCase):
 
     def picks(self, cfg):
         seen = set()
-        for seed in range(15):
+        for seed in range(60):
             res = authorship.pick_block(self.p, random.Random(seed), cfg)
             if res:
                 seen.add(res[0])
@@ -182,7 +182,7 @@ class TestPick(unittest.TestCase):
         (self.p / "srcs" / "Dockerfile").write_text(DOCKER_SPACED)
         self.assertEqual(self.picks(load_config()), {"srcs/Dockerfile"})
 
-    def test_techs_and_ignore_filter(self):
+    def test_techs_ignored_tutorignore_kept(self):
         (self.p / "given").mkdir()
         (self.p / "given" / "helper.py").write_text(PY)
         (self.p / "A.java").write_text(JAVA)
@@ -190,11 +190,11 @@ class TestPick(unittest.TestCase):
         (self.p / "Dockerfile").write_text(DOCKER_SPACED)
         git(self.p, "add", "-A")
         git(self.p, "commit", "-qm", "init")
-        cfg = dict(load_config(), techs=["Python"])
-        self.assertEqual(self.picks(cfg), {"mine.py", "given/helper.py"})
+        cfg = dict(load_config(), techs=["Python"])  # ignored since 0.6.0
+        everything = {"mine.py", "given/helper.py", "A.java", "Dockerfile"}
+        self.assertEqual(self.picks(cfg), everything)
         (self.p / ".tutorignore").write_text("given/\n")
-        self.assertEqual(self.picks(cfg), {"mine.py"})
-        self.assertEqual(self.picks(dict(cfg, techs=["Docker"])), {"Dockerfile"})
+        self.assertEqual(self.picks(cfg), everything - {"given/helper.py"})
 
     def test_no_commit_yet_counts_as_owned(self):
         (self.p / "mine.py").write_text(PY)
@@ -218,7 +218,7 @@ class TestPick(unittest.TestCase):
 
 
 class TestTechsCli(unittest.TestCase):
-    def test_on_with_techs_and_listing(self):
+    def test_on_listing_and_techs_ignored(self):
         with tempfile.TemporaryDirectory() as d:
             proj = Path(d) / "p"
             proj.mkdir()
@@ -236,11 +236,10 @@ class TestTechsCli(unittest.TestCase):
             future = (date.today() + timedelta(days=7)).isoformat()
             r = run("on", "--deadline", future, "--techs", "docker")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("Technologies tested: Docker", r.stdout)
+            self.assertIn("only what you write after activation", r.stdout)
             self.assertIn("Files given with the subject?", r.stdout)
-            r = run("config", "--techs", "Cobol")
-            self.assertEqual(r.returncode, 1)
-            self.assertIn("techs", r.stdout)
+            r = run("config", "--techs", "Cobol")  # ignored since 0.6.0
+            self.assertEqual(r.returncode, 0, r.stdout)
 
 
 if __name__ == "__main__":

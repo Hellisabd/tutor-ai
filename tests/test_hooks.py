@@ -18,6 +18,14 @@ def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
+def empty_start(proj):
+    """A start tag on an empty tree: all the code counts as written since."""
+    tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    out = subprocess.run(["git", "commit-tree", tree, "-m", "empty start"], cwd=proj,
+                         check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "tag", "tutor-start-me", out], cwd=proj, check=True)
+
+
 class HooksBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -33,6 +41,7 @@ class HooksBase(unittest.TestCase):
         (self.proj / "a.py").write_text("".join(BODY), encoding="utf-8")
         git(self.proj, "add", "a.py")
         git(self.proj, "commit", "-qm", "init")
+        empty_start(self.proj)  # all the code counts as written since activation
         self.data = {"cwd": str(self.proj), "session_id": "s"}
 
     def activate(self):

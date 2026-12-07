@@ -17,6 +17,14 @@ def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
+def empty_start(proj):
+    """A start tag on an empty tree: all the code counts as written since."""
+    tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    out = subprocess.run(["git", "commit-tree", tree, "-m", "empty start"], cwd=proj,
+                         check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "tag", "tutor-start-me", out], cwd=proj, check=True)
+
+
 class RewriteBase(unittest.TestCase):
     eol = "\n"
 
@@ -37,6 +45,7 @@ class RewriteBase(unittest.TestCase):
         git(self.proj, "add", "a.py")
         git(self.proj, "commit", "-qm", "init")
         self.original = self.file.read_bytes()
+        empty_start(self.proj)  # all the code counts as written since activation
 
     def start(self):
         msg = rewrite.start_test(self.proj, T0, random.Random(1))
