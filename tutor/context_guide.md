@@ -51,5 +51,5 @@ If the project context is missing or empty, build it:
 
 If the project context already exists, ask with AskUserQuestion what they want to do:
 update the current state (most common), revisit one section, or start over. Ask only
-the questions needed, show the changed sections, wait for validation, then update
+the questions needed, as open questions without options (same rule as steps 1 to 5), show the changed sections, wait for validation, then update
 `TUTOR.md` with Edit. Point out any empty section or section reported as too long.
