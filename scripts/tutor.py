@@ -168,8 +168,17 @@ def _cmd_off(project: Path) -> int:
     state.is_active(project)  # migrates a legacy marker if there is one
     marker = project / state.MARKER
     if marker.is_file():
+        now = datetime.now()
+        try:
+            review = bilan.current(project, now, write=False)
+        except Exception:
+            review = None
+        state.log(project, "tutor_off",
+                  **({"review_open": review.isoformat()} if review else {}))
         marker.unlink()
-        print("tutor-ai disabled for this project.")
+        print("tutor-ai disabled for this project."
+              + (" Your daily review is still open: it comes back at /tutor:on."
+                 if review else ""))
     else:
         print("tutor-ai was not enabled for this project.")
     return 0
@@ -309,6 +318,11 @@ def _cmd_bilan(project: Path, args) -> int:
         if not (args.summary or "").strip():
             print("tutor-ai: usage: bilan --save --summary \"the student's summary\" "
                   "[--open \"questions left open\"].")
+            return 1
+        if (bilan.load(project, day) or {}).get("status") != "closing":
+            print("tutor-ai: the review cannot be saved yet: the correcteur has not "
+                  "finished (it ends with DONE).")
+            state.log(project, "bilan_save_refused")
             return 1
         bilan.close(project, now, day, "done", summary=args.summary.strip(),
                     open_questions=args.open)

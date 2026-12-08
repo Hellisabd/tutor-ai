@@ -401,6 +401,9 @@ class TestCliBilan(unittest.TestCase):
         bilan.open_review(proj, now, now.date())
         bilan.add_turn(proj, now.date(), "student", "finish the parser")
         self.assertIn("Question recorded", self.run_cli("bilan", "--question", "how?").stdout)
+        r = self.run_cli("bilan", "--save", "--summary", "too early")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("correcteur has not finished", r.stdout)
         self.assertIn("Review ready to close",
                       self.run_cli("bilan", "--done", "--open", "why X?").stdout)
         self.assertEqual(self.run_cli("bilan", "--save").returncode, 1)
@@ -417,3 +420,19 @@ class TestCliBilan(unittest.TestCase):
         for needed in ("--context", "QUESTION:", "DONE", "OPEN:", "Never quote",
                        "never set the goal", "3 student turns"):
             self.assertIn(needed, text)
+
+
+class TestCliOffJournal(unittest.TestCase):
+    init_git = TestCli.init_git
+    run_cli = TestCli.run_cli
+
+    def setUp(self):
+        TestCli.setUp(self)
+        self.init_git()
+
+    def test_off_is_journaled(self):
+        self.run_cli("on", "--deadline", FUTURE)
+        self.assertIn("disabled", self.run_cli("off").stdout)
+        home = Path(self.env["TUTOR_HOME"])
+        journals = list(home.glob("*/journal.jsonl"))
+        self.assertTrue(any('"tutor_off"' in j.read_text() for j in journals))
