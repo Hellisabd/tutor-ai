@@ -93,39 +93,28 @@ class TestDue(BilanBase):
         bilan.close(self.proj, DAY, DAY.date(), "skipped")
         self.assertIsNone(bilan.due(self.proj, DAY.replace(hour=18)))
 
-    def test_later_comes_back_after_one_hour(self):
-        self.with_subject()
-        bilan.open_review(self.proj, DAY, DAY.date())
-        msg = bilan.later(self.proj, DAY, DAY.date())
-        self.assertIn("17:00", msg)
-        self.assertIsNone(bilan.current(self.proj, DAY.replace(minute=59)))
-        self.assertIsNone(bilan.due(self.proj, DAY.replace(minute=59)))
-        self.assertEqual(bilan.current(self.proj, DAY.replace(hour=17)), DAY.date())
 
     def test_open_review_abandoned_next_day(self):
         self.with_subject()
         bilan.open_review(self.proj, DAY, DAY.date())
         bilan.add_turn(self.proj, DAY.date(), "student", "finish the parser")
         tomorrow = DAY + timedelta(days=1)
-        bilan.close_stale(self.proj, tomorrow.replace(hour=9))
+        night = tomorrow.replace(hour=3, minute=59)
+        bilan.close_stale(self.proj, night)  # still the same review day
+        self.assertEqual(bilan.current(self.proj, night), DAY.date())
+        self.assertIsNone(bilan.due(self.proj, night))
+        bilan.close_stale(self.proj, tomorrow.replace(hour=4))
         self.assertEqual(bilan.load(self.proj, DAY.date())["status"], "abandoned")
         self.assertIsNone(bilan.current(self.proj, tomorrow.replace(hour=9)))
         self.assertIn('"bilan_abandoned"', self.journal())
 
-    def test_open_review_not_current_after_midnight(self):
+    def test_open_review_not_current_after_4am(self):
         self.with_subject()
         bilan.open_review(self.proj, DAY, DAY.date())
-        tomorrow = (DAY + timedelta(days=1)).replace(hour=9)
+        tomorrow = (DAY + timedelta(days=1)).replace(hour=4)
         self.assertIsNone(bilan.current(self.proj, tomorrow, write=False))
         self.assertIn("review at", bilan.status_text(self.proj, tomorrow))
 
-    def test_later_keeps_closing(self):
-        self.with_subject()
-        bilan.open_review(self.proj, DAY, DAY.date())
-        bilan.set_status(self.proj, DAY.date(), "closing")
-        bilan.later(self.proj, DAY, DAY.date())
-        self.assertEqual(bilan.current(self.proj, DAY.replace(hour=17, minute=1)), DAY.date())
-        self.assertEqual(bilan.load(self.proj, DAY.date())["status"], "closing")
 
     def test_save_can_clear_open_questions(self):
         self.with_subject()
@@ -133,6 +122,63 @@ class TestDue(BilanBase):
         bilan.set_status(self.proj, DAY.date(), "closing", open_questions="why?")
         bilan.close(self.proj, DAY, DAY.date(), "done", summary="s", open_questions="")
         self.assertEqual(bilan.load(self.proj, DAY.date())["open_questions"], "")
+
+    def test_no_review_on_absent_day(self):
+        self.with_subject()
+        self.active_day(DAY.date())
+        day = state.load_day(self.proj, DAY.date())
+        day["bypass"] = True
+        state.save_day(self.proj, DAY.date(), day)
+        self.assertIsNone(bilan.due(self.proj, DAY))
+        self.assertEqual(bilan.status_text(self.proj, DAY), "no review today (absent)")
+        self.assertIsNone(bilan.due(self.proj, (DAY + timedelta(days=1)).replace(hour=9)))
+
+    def test_no_catch_up_on_absent_day(self):
+        self.with_subject()
+        self.active_day(DAY.date() - timedelta(days=1))
+        day = state.load_day(self.proj, DAY.date())
+        day["bypass"] = True
+        state.save_day(self.proj, DAY.date(), day)
+        self.assertIsNone(bilan.due(self.proj, DAY.replace(hour=9)))
+
+    def test_absence_during_review_ends_it(self):
+        self.with_subject()
+        bilan.open_review(self.proj, DAY, DAY.date())
+        day = state.load_day(self.proj, DAY.date())
+        day["bypass"] = True
+        state.save_day(self.proj, DAY.date(), day)
+        self.assertIsNone(bilan.current(self.proj, DAY))
+        bilan.close_stale(self.proj, DAY)
+        self.assertEqual(bilan.load(self.proj, DAY.date())["status"], "skipped")
+
+    def test_subject_removed_ends_review(self):
+        self.with_subject()
+        bilan.open_review(self.proj, DAY, DAY.date())
+        bilan.remove_subject(self.proj)
+        self.assertIsNone(bilan.current(self.proj, DAY))
+
+    def test_after_midnight_only_if_used(self):
+        self.with_subject()
+        night = (DAY + timedelta(days=1)).replace(hour=1)
+        self.assertIsNone(bilan.due(self.proj, night))
+        self.active_day(DAY.date())
+        self.assertEqual(bilan.due(self.proj, night), DAY.date())
+
+    def test_bilan_hour_after_midnight(self):
+        self.with_subject()
+        state.save_project_config(self.proj, {"bilan_hour": 2})
+        self.active_day(DAY.date())
+        self.assertIsNone(bilan.due(self.proj, DAY.replace(hour=10)))
+        self.assertEqual(bilan.due(self.proj, (DAY + timedelta(days=1)).replace(hour=2)),
+                         DAY.date())
+
+    def test_later_from_old_version(self):
+        self.with_subject()
+        bilan.open_review(self.proj, DAY, DAY.date())
+        bilan.set_status(self.proj, DAY.date(), "later", at=DAY.isoformat(),
+                         before_later="closing")
+        self.assertEqual(bilan.current(self.proj, DAY), DAY.date())
+        self.assertEqual(bilan.load(self.proj, DAY.date())["status"], "closing")
 
     def test_damaged_review_file(self):
         self.with_subject()
@@ -243,7 +289,5 @@ class TestStatusText(BilanBase):
         self.assertEqual(bilan.status_text(self.proj, DAY), "review at 16:00")
         bilan.open_review(self.proj, DAY, DAY.date())
         self.assertEqual(bilan.status_text(self.proj, DAY), "review open")
-        bilan.later(self.proj, DAY, DAY.date())
-        self.assertEqual(bilan.status_text(self.proj, DAY), "review put off until 17:00")
         bilan.close(self.proj, DAY, DAY.date(), "skipped")
         self.assertEqual(bilan.status_text(self.proj, DAY), "review skipped")

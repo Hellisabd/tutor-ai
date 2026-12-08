@@ -65,3 +65,9 @@ Students drift from what the project asks without noticing. An unseen omission i
 
 ## Left to the builder
 Exact wording of the correcteur prompt and messages; the layout of `--context`; the size cap of the diff and the prompts passed to the correcteur (truncate the oldest, and say so).
+
+## Changes after the first release (Helli, 2026-12-07 evening)
+- **No way out**: `skip`, `later` and `stop` are removed. Every message goes to the review until the correcteur's `DONE` and the validated summary. The only way out is `/tutor:off`; the review comes back with `/tutor:on` on the same review day. `/tutor:*` commands still work.
+- **The review day ends at 04:00**, not midnight: a review can go on after midnight; one still open at 04:00 is `abandoned` and announced at the next counted prompt.
+- **Absent days**: no review, and no catch-up for them.
+- Kept as is: Bash on `~/.tutor` refused, full prompts kept, `bilan --save` by hand possible (journaled).

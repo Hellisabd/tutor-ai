@@ -209,7 +209,7 @@ def on_prompt(data: dict, now: datetime,
         abandoned = []
     if abandoned:
         notes.append("your daily review of " + ", ".join(d.isoformat() for d in abandoned)
-                     + " was left open at midnight: it is closed as abandoned.")
+                     + " was left open until 4:00 the next morning: it is closed as abandoned.")
     if remaining == 1:
         notes.append("only 1 prompt left today.")
     elif remaining == 0:
@@ -221,9 +221,6 @@ def on_prompt(data: dict, now: datetime,
 
 # ---- daily review -------------------------------------------------------------
 
-_SKIP_WORDS = ("skip", "passer", "sauter")
-_LATER_WORDS = ("later", "plus tard")
-_STOP_WORDS = ("stop", "end", "fin", "terminer")
 _META = re.compile(r"[;&|<>()\n`]")
 
 
@@ -276,30 +273,17 @@ def _review_turn(project: Path, now: datetime, day, prompt: str) -> Result:
     """A prompt while the daily review is open: free, never counted, allowed
     even when the AI is blocked; Claude only relays it to the correcteur."""
     text = prompt.strip()
-    word = text.lower().strip(" .!'\"")
     if _SLASH_CMD.match(text):
         return {"decision": "block", "reason": (
-            "tutor-ai: finish the daily review first (or answer 'skip' or 'later').")}, 0, ""
-    if word in _SKIP_WORDS:
-        bilan.close(project, now, day, "skipped")
-        return {"decision": "block",
-                "reason": "tutor-ai: daily review skipped (noted in the journal)."}, 0, ""
-    if word in _LATER_WORDS:
-        return {"decision": "block",
-                "reason": "tutor-ai: " + bilan.later(project, now, day)}, 0, ""
+            "tutor-ai: finish the daily review first: only the /tutor:* commands "
+            "work during it.")}, 0, ""
     status = (bilan.load(project, day) or {}).get("status")
     bilan.add_turn(project, day, "student", prompt)
     state.log(project, "bilan_turn", day=day.isoformat(), text=prompt[:500])
     head = ("tutor-ai daily review: the student's message is an answer in their daily "
             "review. It is not counted in the quota. Do not help on the code and never "
             "try to read the subject. ")
-    if word in _STOP_WORDS and status != "closing":
-        bilan.set_status(project, day, "closing")
-        note = ("The student ended the review. Write a short summary of the day in "
-                "their own words, from their answers in this review (their goal, what "
-                "they did, what is left), show it with the open questions, and ask them "
-                "to validate or correct it. " + _closing_note(project))
-    elif status == "closing":
+    if status == "closing":
         note = ("The review is closing: this message answers the summary you proposed. "
                 + _closing_note(project))
     else:

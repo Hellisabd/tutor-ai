@@ -22,12 +22,13 @@ SUBJECT = "subject.pdf"
 AGENT = "tutor:correcteur"
 BASE_REF = "refs/tutor/bilan-base"
 FINAL = ("done", "skipped", "abandoned", "missed")
-LATER_MINUTES = 60
+DAY_START_HOUR = 4  # a review day runs from 04:00 to 04:00 the next morning
 CATCH_UP_DAYS = 7
 DIFF_MAX = 30000
 PROMPTS_MAX = 15000
 UNSUPPORTED = "bilan_unsupported"
-ANSWERS = "(or answer 'skip' or 'later')"
+HOW_IT_ENDS = ("It ends when the correcteur has no question left; every message goes to it "
+               "until then (the /tutor:* commands still work).")
 
 
 # ---- subject ----------------------------------------------------------------
@@ -137,9 +138,22 @@ def save(project: Path, day: date, data: dict) -> None:
     tmp.replace(path)
 
 
+def today(now: datetime) -> date:
+    """The review day: it starts at 04:00, so a review can go on after
+    midnight."""
+    return (now - timedelta(hours=DAY_START_HOUR)).date()
+
+
+def _day_of(moment: str, fallback: date) -> date:
+    try:
+        return today(datetime.fromisoformat(moment))
+    except (TypeError, ValueError):
+        return fallback
+
+
 def record_prompt(project: Path, now: datetime, text: str) -> None:
     """Full text of a counted prompt, for the correcteur."""
-    path = _dir(project, "prompts") / f"{now.date().isoformat()}.jsonl"
+    path = _dir(project, "prompts") / f"{today(now).isoformat()}.jsonl"
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"ts": now.isoformat(timespec="seconds"), "text": text},
                             ensure_ascii=False) + "\n")
@@ -147,24 +161,26 @@ def record_prompt(project: Path, now: datetime, text: str) -> None:
 
 def _recent(project: Path, now: datetime, back: int = CATCH_UP_DAYS):
     for n in range(back + 1):
-        day = now.date() - timedelta(days=n)
+        day = today(now) - timedelta(days=n)
         data = load(project, day)
         if data is not None:
             yield day, data
 
 
 def close_stale(project: Path, now: datetime) -> list:
-    """A review not finished on the day it was opened is abandoned; returns
-    the days closed now."""
+    """A review not finished on its review day (until 04:00 the next
+    morning) is abandoned; returns the days closed now."""
     closed = []
     for day, data in _recent(project, now):
         if data.get("status") in FINAL:
             continue
-        try:
-            opened = datetime.fromisoformat(str(data.get("opened_at"))).date()
-        except ValueError:
-            opened = day
-        if opened < now.date():
+        if _absent(project, day) or not has_subject(project):
+            data["status"] = "skipped"
+            data["reason"] = "absent" if _absent(project, day) else "subject removed"
+            save(project, day, data)
+            state.log(project, "bilan_skipped", day=day.isoformat(), reason=data["reason"])
+            continue
+        if _day_of(str(data.get("opened_at")), day) < today(now):
             data["status"] = "abandoned"
             data["announce"] = True
             save(project, day, data)
@@ -174,7 +190,7 @@ def close_stale(project: Path, now: datetime) -> list:
 
 
 def unannounced(project: Path, now: datetime) -> list:
-    """Reviews abandoned at midnight that the student was not told about
+    """Reviews abandoned at 04:00 that the student was not told about
     yet; marks them told."""
     days = []
     for day, data in _recent(project, now):
@@ -186,31 +202,29 @@ def unannounced(project: Path, now: datetime) -> list:
 
 
 def current(project: Path, now: datetime, write: bool = True) -> date | None:
-    """The day of the review that takes this prompt, if one is open. A review
-    put off comes back once its time has come (saved only when `write`: the
-    status line and /tutor:status only read)."""
+    """The day of the review that takes this prompt, if one is open. There
+    is no way out but the correcteur's DONE (or /tutor:off: the review comes
+    back with /tutor:on, on the same review day). With `write`, a review left
+    `later` by 0.7.1 gets its earlier status back."""
     for day, data in _recent(project, now):
-        status = data.get("status")
-        if status in FINAL:
-            continue
-        try:
-            if datetime.fromisoformat(str(data.get("opened_at"))).date() < now.date():
-                continue  # abandoned at midnight (closed at the next prompt)
-        except ValueError:
-            pass
-        if status in ("open", "closing"):
-            return day
-        if status == "later":
-            try:
-                due_at = datetime.fromisoformat(str(data.get("at")))
-            except ValueError:
-                due_at = now
-            if now >= due_at:
-                if write:
-                    data["status"] = data.pop("before_later", "open")
-                    save(project, day, data)
-                return day
+        if data.get("status") in FINAL or _absent(project, day) or not has_subject(project):
+            continue  # closed at the next prompt
+        if _day_of(str(data.get("opened_at")), day) < today(now):
+            continue  # abandoned at 04:00 (closed at the next prompt)
+        if data.get("status") == "later" and write:  # left by 0.7.1
+            data["status"] = data.pop("before_later", "open")
+            save(project, day, data)
+        return day
     return None
+
+
+def _absent(project: Path, day: date) -> bool:
+    return bool(state.load_day(project, day).get("bypass"))
+
+
+def _used(project: Path, day: date) -> bool:
+    return (state.day_file_readable(project, day)
+            and state.load_day(project, day).get("prompts", 0) > 0)
 
 
 def _exists(project: Path, day: date) -> bool:
@@ -220,13 +234,16 @@ def _exists(project: Path, day: date) -> bool:
 def _catch_up(project: Path, now: datetime) -> date | None:
     since = subject_since(project)
     for n in range(1, CATCH_UP_DAYS + 1):
-        day = now.date() - timedelta(days=n)
+        day = today(now) - timedelta(days=n)
         if since is not None and day < since:
             return None
         if not state.day_file_readable(project, day):
             continue
-        if state.load_day(project, day).get("prompts", 0) <= 0:
+        used = state.load_day(project, day)
+        if used.get("prompts", 0) <= 0:
             continue
+        if used.get("bypass"):
+            return None  # declared absent: no review
         return None if _exists(project, day) else day
     return None
 
@@ -235,13 +252,22 @@ def due(project: Path, now: datetime) -> date | None:
     """The review to open at this prompt, or None."""
     if not has_subject(project) or unsupported(project) or current(project, now):
         return None
+    day = today(now)
+    if _absent(project, day) or _absent(project, now.date()):
+        return None  # declared absent: no review at all today
     late = _catch_up(project, now)
-    if now.hour >= state.load_config(project)["bilan_hour"] and not _exists(project, now.date()):
+    hour = state.load_config(project)["bilan_hour"]
+    at = datetime.combine(day, datetime.min.time()).replace(hour=hour)
+    if hour < DAY_START_HOUR:
+        at += timedelta(days=1)  # 0:00-3:59 belongs to the end of the review day
+    after_midnight = now.date() != day
+    if (now >= at and not _exists(project, day)
+            and (not after_midnight or _used(project, day))):
         if late is not None:
             save(project, late, {"status": "missed", "day": late.isoformat()})
             state.log(project, "bilan_missed", day=late.isoformat(),
                       reason="today's review came first")
-        return now.date()
+        return day
     return late
 
 
@@ -259,10 +285,10 @@ def open_review(project: Path, now: datetime, day: date) -> str:
                         "goal": None, "turns": [],
                         "previous_open": previous.get("open_questions", "")})
     state.log(project, "bilan_opened", day=day.isoformat())
-    if day == now.date():
-        return f"Daily review: what was your goal today? {ANSWERS}"
+    if day == today(now):
+        return f"Daily review: what was your goal today? {HOW_IT_ENDS}"
     return (f"Daily review of {day.isoformat()} (missed): what was your goal "
-            f"that day? {ANSWERS}")
+            f"that day? {HOW_IT_ENDS}")
 
 
 def thread(project: Path, now: datetime) -> str:
@@ -291,16 +317,6 @@ def set_status(project: Path, day: date, status: str, **fields) -> None:
     data["status"] = status
     data.update(fields)
     save(project, day, data)
-
-
-def later(project: Path, now: datetime, day: date) -> str:
-    at = now + timedelta(minutes=LATER_MINUTES)
-    before = (load(project, day) or {}).get("status")
-    set_status(project, day, "later", at=at.isoformat(timespec="seconds"),
-               before_later="closing" if before == "closing" else "open")
-    state.log(project, "bilan_later", day=day.isoformat())
-    return (f"Daily review put off: it comes back at your first prompt after "
-            f"{at.strftime('%H:%M')}.")
 
 
 def close(project: Path, now: datetime, day: date, status: str,
@@ -411,11 +427,11 @@ def status_text(project: Path, now: datetime) -> str:
                             or state.find_running_test(project, now, "review")):
         return "review waits for the end of the test"
     if day is not None:
-        return "review open" if day == now.date() else f"review of {day.isoformat()} open"
-    data = load(project, now.date()) or {}
+        return "review open" if day == today(now) else f"review of {day.isoformat()} open"
+    data = load(project, today(now)) or {}
     status = data.get("status")
-    if status == "later":
-        return f"review put off until {str(data.get('at', ''))[11:16]}"
+    if _absent(project, today(now)) and status in (None, "skipped"):
+        return "no review today (absent)"
     if status in ("done", "skipped", "abandoned"):
         return f"review {status}"
     return f"review at {state.load_config(project)['bilan_hour']}:00"
