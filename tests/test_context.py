@@ -182,6 +182,13 @@ class TestContextCli(unittest.TestCase):
         r = self.run_cli("context")
         self.assertIn("missing", r.stdout)
 
+    def test_guide_asks_open_questions(self):
+        from tutor import context
+        text = context.guide()
+        self.assertIn("never with AskUserQuestion and never with options", text)
+        self.assertIn("read the whole subject carefully", text)
+        self.assertNotIn("Prefer multiple choice", text)
+
     def test_context_guide(self):
         r = self.run_cli("context", "--guide")
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -67,7 +67,7 @@ The plugin was renamed from `tuteur` (marketplace `tuteur-ia`) to `tutor` (marke
 In a git project, run `/tutor:on`. The first time, Claude sets up the project in two parts:
 
 1. **Tutor settings**: **deadline** (required), maximum number of deleted lines (5 to 50), prompts per day, hour of the daily test and time to rewrite. These settings belong to the project and are stored in `~/.tutor/<id>/project.json`, never in your repository.
-2. **Project context**: a guided exchange (one question at a time, mostly multiple choice) to help you understand what the project asks and what follows from it. See below.
+2. **Project context**: a guided exchange (one question at a time) to help you understand what the project asks and what follows from it. Questions about the project are open: you are asked to read the whole subject and explain it in your own words, and the tutor never suggests answers or choices drawn from what it sees, so that a subject read too fast shows up here. See below.
 
 After the deadline, no rewrite test starts anymore; the quota and the ban on writing code stay active until `/tutor:off`.
 
