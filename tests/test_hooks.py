@@ -370,3 +370,29 @@ class TestQuotaCounting(HooksBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPluginCommandsDuringTest(HooksBase):
+    def test_done_never_blocked(self):
+        self.activate()
+        day = state.load_day(self.proj, AFTER.date())
+        day["test"] = {"status": "running", "started_at": AFTER.isoformat(),
+                       "file": "a.py", "start": 0}
+        state.save_day(self.proj, AFTER.date(), day)
+        for typed in ("/tutor:done", "/Tutor:Done ", "/tutor:done j'ai fini", "/TUTOR:DONE\n"):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=typed), AFTER)
+            self.assertNotIn("decision", out or {}, typed)
+        self.assertEqual(state.load_day(self.proj, AFTER.date())["prompts"], 0)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/tutor:done fini"), AFTER)
+        self.assertIn("not a request", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_mistyped_command_suggests(self):
+        self.activate()
+        for typed, meant in (("/tutor:dnoe", "/tutor:done"), ("/tutr:done", "/tutor:done"),
+                             ("/tutor:stauts", "/tutor:status")):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=typed), AFTER)
+            self.assertIn(f"Did you mean {meant}?", out["reason"], typed)
+        self.assertEqual(state.load_day(self.proj, AFTER.date())["prompts"], 0)
+        for typed in ("/done", "/test", "/donee-x"):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=typed), MORNING)
+            self.assertNotIn("Did you mean", (out or {}).get("reason", ""), typed)
