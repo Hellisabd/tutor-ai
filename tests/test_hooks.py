@@ -370,3 +370,19 @@ class TestQuotaCounting(HooksBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPluginCommandsDuringTest(HooksBase):
+    def test_done_never_blocked(self):
+        self.activate()
+        day = state.load_day(self.proj, AFTER.date())
+        day["test"] = {"status": "running", "started_at": AFTER.isoformat(),
+                       "file": "a.py", "start": 0}
+        state.save_day(self.proj, AFTER.date(), day)
+        for typed in ("/tutor:done", "/done", "/Tutor:Done ", "/tutor:done j'ai fini",
+                      "/done\n"):
+            out, _, _ = hooks.on_prompt(dict(self.data, prompt=typed), AFTER)
+            self.assertIsNone(out, typed)
+        self.assertEqual(state.load_day(self.proj, AFTER.date())["prompts"], 0)
+        out, _, _ = hooks.on_prompt(dict(self.data, prompt="/donee"), AFTER)
+        self.assertEqual(out["decision"], "block")

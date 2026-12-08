@@ -21,8 +21,15 @@ _BASH_WRITE = re.compile(
     r"|sed\s+(?:-\S*\s+)*-i|git\s+(?:checkout|restore|apply|stash)\b"
 )
 _PLUGIN_CMD = re.compile(
-    r"/tutor:(?:(?:on|off|config|context|test|done|absent|status|update)"
-    r"|statusline(?:\s+--remove)?)\s*")
+    r"/(?:tutor:(?:(?:on|off|config|context|test|done|absent|status|update)"
+    r"|statusline(?:\s+--remove)?)"
+    # short forms Claude Code accepts for plugin commands (built-in names such
+    # as /status, /config or /context never reach this hook anyway)
+    r"|(?:on|off|test|done|absent)|statusline(?:\s+--remove)?)\s*",
+    re.IGNORECASE)
+# /tutor:done must always reach the plugin, whatever follows it: blocking it
+# during a test would leave the student no way to finish
+_DONE_CMD = re.compile(r"/(?:tutor:)?done\b", re.IGNORECASE)
 _SLASH_CMD = re.compile(r"/[\w:.-]+(?:\s|$)")
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _SAFE_REDIRECT = re.compile(r"\d*>&\d+|&>\s*/dev/null|\d*>\s*/dev/null")
@@ -162,8 +169,12 @@ def on_prompt(data: dict, now: datetime,
     project = project_dir(data)
     if not state.is_active(project):
         return None, 0, ""
-    if _PLUGIN_CMD.fullmatch(str(data.get("prompt", "")).strip()):
+    typed = str(data.get("prompt", "")).strip()
+    if _PLUGIN_CMD.fullmatch(typed):
         return None, 0, ""  # plugin commands always go through
+    if _DONE_CMD.match(typed):
+        state.log(project, "done_with_text", text=typed[:80])
+        return None, 0, ""  # never blocked, never counted
     prompt = str(data.get("prompt", ""))
     review = _review_day(project, now)
     if review is not None:  # every prompt is a review turn until it ends
